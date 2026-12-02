@@ -2,21 +2,25 @@
 # Gage Giffin
 # Final Project
 
-from datetime import timedelta
+from datetime import date, timedelta
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import dns.exception
 import dns.flags
 import dns.resolver
+import httpx
 from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from .clients import ClientError, fetch_internetdb, fetch_kev
 from .forms import AssetEditForm, AssetForm
-from .models import Asset, Finding, Snapshot
+from .models import CVE, Asset, Finding, Snapshot
 from .verification import (
     MAX_NAMESERVERS,
     VerificationError,
@@ -539,3 +543,121 @@ class IpVerificationTests(TestCase):
     def test_edit_does_not_bring_back_a_deleted_asset(self):
         self.edit_while(Asset.objects.all().delete)
         self.assertFalse(Asset.objects.exists())
+
+
+def fake_get(*args, **kwargs):
+    """Replace httpx.get with a made-up response, so tests never use the network."""
+    return patch("exposure.clients.httpx.get", return_value=httpx.Response(*args, **kwargs))
+
+
+class InternetDbTests(TestCase):
+    answer = {
+        "ip": "8.8.8.8",
+        "ports": [53, 443],
+        "cpes": ["cpe:/a:openbsd:openssh"],
+        "hostnames": ["dns.google"],
+        "tags": [],
+        "vulns": ["CVE-2024-6387"],
+    }
+
+    def test_normal_answer(self):
+        with fake_get(200, json=self.answer) as get:
+            data = fetch_internetdb("8.8.8.8")
+        self.assertEqual(get.call_args.args, ("https://internetdb.shodan.io/8.8.8.8",))
+        self.assertIn("timeout", get.call_args.kwargs)
+        self.assertEqual(data["ports"], [53, 443])
+        self.assertEqual(data["cpes"], ["cpe:/a:openbsd:openssh"])
+        self.assertEqual(data["vulns"], ["CVE-2024-6387"])
+
+    def test_404_means_nothing_known(self):
+        with fake_get(404, json={"detail": "No information available"}):
+            self.assertIsNone(fetch_internetdb("8.8.8.8"))
+
+    def test_network_problem_is_an_error(self):
+        for problem in (httpx.ReadTimeout("slow"), httpx.ConnectError("down")):
+            with patch("exposure.clients.httpx.get", side_effect=problem):
+                with self.assertRaises(ClientError):
+                    fetch_internetdb("8.8.8.8")
+
+    def test_bad_answers_are_errors(self):
+        bad_answers = [
+            {"status_code": 500},
+            {"status_code": 302},
+            {"status_code": 200, "text": "not json"},
+            {"status_code": 200, "json": []},
+            {"status_code": 200, "json": {"detail": "hello"}},
+            {"status_code": 200, "json": {**self.answer, "ports": ["443"]}},
+            {"status_code": 200, "json": {**self.answer, "vulns": None}},
+            {"status_code": 200, "json": {**self.answer, "cpes": [1]}},
+        ]
+        for bad in bad_answers:
+            with self.subTest(bad), fake_get(**bad):
+                with self.assertRaises(ClientError):
+                    fetch_internetdb("8.8.8.8")
+
+
+class KevTests(TestCase):
+    def entry(self, cve_id, **changes):
+        entry = {
+            "cveID": cve_id,
+            "vulnerabilityName": "Example Vulnerability",
+            "dateAdded": "2026-11-30",
+            "dueDate": "2026-12-14",
+        }
+        return {**entry, **changes}
+
+    def update(self, *entries):
+        with fake_get(200, json={"vulnerabilities": list(entries)}):
+            call_command("update_kev", stdout=StringIO())
+
+    def test_fetch_reads_the_fields(self):
+        with fake_get(200, json={"vulnerabilities": [self.entry("CVE-2026-1")]}):
+            entries = fetch_kev()
+        self.assertEqual(entries[0]["cve_id"], "CVE-2026-1")
+        self.assertEqual(entries[0]["due_date"], date(2026, 12, 14))
+
+    def test_bad_lists_are_errors(self):
+        bad_lists = [
+            {},
+            {"vulnerabilities": []},
+            {"vulnerabilities": None},
+            {"vulnerabilities": [{"cveID": "CVE-2026-1"}]},
+            {"vulnerabilities": [self.entry("CVE-2026-1", dueDate="soon")]},
+            {"vulnerabilities": [self.entry(None)]},
+        ]
+        for bad in bad_lists:
+            with self.subTest(bad), fake_get(200, json=bad):
+                with self.assertRaises(ClientError):
+                    fetch_kev()
+
+    def test_update_saves_the_list(self):
+        self.update(self.entry("CVE-2026-1"))
+        cve = CVE.objects.get(cve_id="CVE-2026-1")
+        self.assertTrue(cve.in_kev)
+        self.assertEqual(cve.name, "Example Vulnerability")
+        self.assertEqual(cve.date_added, date(2026, 11, 30))
+        self.assertEqual(cve.due_date, date(2026, 12, 14))
+
+    def test_updating_twice_changes_rows_instead_of_adding(self):
+        self.update(self.entry("CVE-2026-1"))
+        self.update(self.entry("CVE-2026-1", vulnerabilityName="New name"))
+        self.assertEqual(CVE.objects.get().name, "New name")
+
+    def test_cve_that_left_the_list_loses_its_flag(self):
+        self.update(self.entry("CVE-2026-1"), self.entry("CVE-2026-2"))
+        self.update(self.entry("CVE-2026-2"))
+        self.assertFalse(CVE.objects.get(cve_id="CVE-2026-1").in_kev)
+        self.assertTrue(CVE.objects.get(cve_id="CVE-2026-2").in_kev)
+
+    def test_failed_download_keeps_the_old_data(self):
+        self.update(self.entry("CVE-2026-1"))
+        with self.assertRaises(CommandError):
+            self.update()
+        self.assertTrue(CVE.objects.get().in_kev)
+
+    def test_error_part_way_keeps_the_old_data(self):
+        self.update(self.entry("CVE-2026-1"))
+        with patch.object(CVE.objects, "update_or_create", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.update(self.entry("CVE-2026-2"))
+        self.assertTrue(CVE.objects.get().in_kev)
