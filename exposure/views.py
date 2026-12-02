@@ -16,7 +16,8 @@ from django.views.decorators.http import require_POST
 from .changes import exploited_cves, finding_set, latest_changes, sort_key
 from .checks import CheckError, check_asset
 from .forms import AssetEditForm, AssetForm
-from .models import Asset, generate_token
+from .models import Asset, Finding, generate_token
+from .ratings import RATINGS, rate
 from .verification import (
     CODE_LIFETIME,
     TXT_PREFIX,
@@ -34,6 +35,12 @@ def get_own_asset(request, pk):
     return get_object_or_404(Asset, pk=pk, owner=request.user)
 
 
+def with_kind_names(findings):
+    """Swap each kind for its readable name, such as "Open port"."""
+    names = dict(Finding.Kind.choices)
+    return [(ip, names.get(kind, kind), value) for ip, kind, value in findings]
+
+
 def asset_context(asset):
     """Return what the asset page shows."""
     context = {
@@ -43,8 +50,13 @@ def asset_context(asset):
         "changes": latest_changes(asset),
         "history": asset.snapshots.annotate(total=Count("findings"))[:HISTORY_LENGTH],
     }
+    context["rating"] = rate(context["latest"])
+    if context["changes"]:
+        context["new"] = with_kind_names(context["changes"]["new"])
+        context["gone"] = with_kind_names(context["changes"]["gone"])
     if context["latest"]:
-        context["findings"] = sorted(finding_set(context["latest"]), key=sort_key)
+        findings = sorted(finding_set(context["latest"]), key=sort_key)
+        context["findings"] = with_kind_names(findings)
         context["exploited"] = exploited_cves(context["latest"])
         context["exploited_ids"] = {cve.cve_id for cve in context["exploited"]}
     return context
@@ -56,8 +68,22 @@ def home(request):
 
 @login_required
 def asset_list(request):
-    assets = Asset.objects.filter(owner=request.user)
-    return render(request, "exposure/asset_list.html", {"assets": assets})
+    rows = []
+    for asset in Asset.objects.filter(owner=request.user):
+        latest = asset.snapshots.first()
+        changes = latest_changes(asset)
+        rows.append(
+            {
+                "asset": asset,
+                "latest": latest,
+                "rating": rate(latest),
+                "changes": changes,
+                "change_count": len(changes["new"] + changes["gone"]) if changes else 0,
+            }
+        )
+    # Riskiest first. Assets are already in name order, and sort() keeps that
+    rows.sort(key=lambda row: RATINGS.index(row["rating"]))
+    return render(request, "exposure/asset_list.html", {"rows": rows})
 
 
 @login_required

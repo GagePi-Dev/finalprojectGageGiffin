@@ -32,6 +32,7 @@ from .checks import MAX_ADDRESSES, REUSE_FOR, CheckError, check_asset
 from .clients import ClientError, fetch_internetdb, fetch_kev
 from .forms import AssetEditForm, AssetForm
 from .models import CVE, Asset, Finding, Snapshot
+from .ratings import rate
 from .verification import (
     MAX_NAMESERVERS,
     VerificationError,
@@ -1022,8 +1023,8 @@ class ChangeTests(TestCase):
         response = self.client.get(self.url)
         self.assertContains(response, "Actively exploited")
         self.assertContains(response, "Example Bug")
-        self.assertContains(response, "8.8.8.8: cve CVE-2026-1")
-        self.assertContains(response, "8.8.8.8: port 80")
+        self.assertContains(response, "8.8.8.8: CVE CVE-2026-1")
+        self.assertContains(response, "8.8.8.8: Open port 80")
         self.assertContains(response, "table-danger", count=1)
 
     def test_page_for_a_first_check(self):
@@ -1042,3 +1043,94 @@ class ChangeTests(TestCase):
         self.add_check(1)
         self.client.force_login(User.objects.create_user("other"))
         self.assertEqual(self.client.get(self.url).status_code, 404)
+
+
+class RatingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.client.force_login(self.user)
+        CVE.objects.create(cve_id="CVE-2026-1", in_kev=True)
+        CVE.objects.create(cve_id="CVE-2026-2", in_kev=False)
+
+    def add_asset(self, value, *findings, owner=None):
+        """Save an asset with one check. Each finding is (kind, value)."""
+        asset = Asset.objects.create(
+            owner=owner or self.user, kind=Asset.Kind.IP, value=value
+        )
+        snapshot = Snapshot.objects.create(asset=asset)
+        for kind, found in findings:
+            snapshot.findings.create(ip=value, kind=kind, value=found)
+        return asset
+
+    def rating(self, *findings):
+        asset = self.add_asset("8.8.8.8", *findings)
+        return rate(asset.snapshots.first())
+
+    def test_not_checked(self):
+        self.assertEqual(rate(None), "Not checked")
+
+    def test_none_seen(self):
+        self.assertEqual(self.rating(), "None seen")
+
+    def test_open_port_is_low(self):
+        self.assertEqual(self.rating(("port", "443")), "Low")
+
+    def test_software_is_low(self):
+        self.assertEqual(self.rating(("software", "cpe:/a:x:y")), "Low")
+
+    def test_cve_outside_kev_is_high(self):
+        self.assertEqual(self.rating(("port", "443"), ("cve", "CVE-2026-2")), "High")
+
+    def test_cve_not_in_the_table_is_high(self):
+        self.assertEqual(self.rating(("cve", "CVE-2026-9")), "High")
+
+    def test_exploited_cve_is_critical(self):
+        found = (("cve", "CVE-2026-1"), ("cve", "CVE-2026-2"))
+        self.assertEqual(self.rating(*found), "Critical")
+
+    def test_overview_is_riskiest_first_then_by_name(self):
+        Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="1.1.1.1")
+        self.add_asset("1.1.1.2")
+        self.add_asset("1.1.1.4", ("port", "80"))
+        self.add_asset("1.1.1.3", ("port", "80"))
+        self.add_asset("8.8.4.4", ("cve", "CVE-2026-2"))
+        self.add_asset("9.9.9.9", ("cve", "CVE-2026-1"))
+        response = self.client.get(reverse("asset_list"))
+        shown = [(row["asset"].value, row["rating"]) for row in response.context["rows"]]
+        self.assertEqual(
+            shown,
+            [
+                ("9.9.9.9", "Critical"),
+                ("8.8.4.4", "High"),
+                ("1.1.1.3", "Low"),
+                ("1.1.1.4", "Low"),
+                ("1.1.1.2", "None seen"),
+                ("1.1.1.1", "Not checked"),
+            ],
+        )
+
+    def test_overview_shows_the_last_check_and_changes(self):
+        asset = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.IP, value="1.1.1.1"
+        )
+        url = reverse("asset_list")
+        self.assertContains(self.client.get(url), "Never")
+        Snapshot.objects.create(asset=asset)
+        self.assertContains(self.client.get(url), "Nothing to compare")
+        newer = Snapshot.objects.create(asset=asset)
+        newer.findings.create(ip="1.1.1.1", kind="port", value="22")
+        response = self.client.get(url)
+        self.assertEqual(response.context["rows"][0]["change_count"], 1)
+        self.assertNotContains(response, "Nothing to compare")
+
+    def test_overview_hides_other_users_assets(self):
+        other = User.objects.create_user("other")
+        self.add_asset("9.9.9.9", ("cve", "CVE-2026-1"), owner=other)
+        response = self.client.get(reverse("asset_list"))
+        self.assertEqual(response.context["rows"], [])
+        self.assertNotContains(response, "9.9.9.9")
+
+    def test_asset_page_shows_the_rating(self):
+        asset = self.add_asset("8.8.8.8", ("cve", "CVE-2026-1"))
+        response = self.client.get(reverse("asset_detail", args=[asset.pk]))
+        self.assertContains(response, "Critical")

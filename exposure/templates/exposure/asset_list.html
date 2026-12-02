@@ -7,21 +7,25 @@
     <h1 class="h3 mb-0">My Assets</h1>
     <a href="{% url 'asset_create' %}" class="btn btn-primary">Add Asset</a>
 </div>
-{% if assets %}
+{% if rows %}
+    <p class="text-muted">Ratings are simple rules based on public data. "None seen" doesn't mean safe, and a CVE may already be patched.</p>
     <div class="table-responsive">
         <table class="table bg-white shadow-sm">
             <thead>
-                <tr><th>Address</th><th>Type</th><th>Label</th><th>Ownership</th></tr>
+                <tr><th>Address</th><th>Type</th><th>Label</th><th>Ownership</th><th>Risk</th><th>Last check</th><th>Changes</th></tr>
             </thead>
             <tbody>
-                {% for asset in assets %}
+                {% for row in rows %}{% with asset=row.asset rating=row.rating %}
                     <tr>
                         <td><a href="{% url 'asset_detail' asset.pk %}">{{ asset.value }}</a></td>
                         <td>{{ asset.get_kind_display }}</td>
                         <td>{{ asset.label }}</td>
                         <td>{% include "exposure/partials/verified_badge.html" %}</td>
+                        <td>{% include "exposure/partials/rating_badge.html" %}</td>
+                        <td>{{ row.latest.taken_at|default:"Never" }}</td>
+                        <td>{% if row.changes is None %}Nothing to compare{% else %}{{ row.change_count }}{% endif %}</td>
                     </tr>
-                {% endfor %}
+                {% endwith %}{% endfor %}
             </tbody>
         </table>
     </div>

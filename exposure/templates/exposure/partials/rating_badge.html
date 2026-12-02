@@ -1,0 +1,11 @@
+{% if rating == "Critical" %}
+    <span class="badge text-bg-danger">{{ rating }}</span>
+{% elif rating == "High" %}
+    <span class="badge text-bg-warning">{{ rating }}</span>
+{% elif rating == "Low" %}
+    <span class="badge text-bg-info">{{ rating }}</span>
+{% elif rating == "None seen" %}
+    <span class="badge text-bg-success">{{ rating }}</span>
+{% else %}
+    <span class="badge text-bg-secondary">{{ rating }}</span>
+{% endif %}

@@ -17,6 +17,8 @@
             <dd class="col-sm-9">{{ asset.get_kind_display }}</dd>
             <dt class="col-sm-3">Ownership</dt>
             <dd class="col-sm-9">{% include "exposure/partials/verified_badge.html" %}</dd>
+            <dt class="col-sm-3">Risk rating</dt>
+            <dd class="col-sm-9">{% include "exposure/partials/rating_badge.html" %}</dd>
             <dt class="col-sm-3">Label</dt>
             <dd class="col-sm-9">{{ asset.label|default:"None" }}</dd>
             <dt class="col-sm-3">Notes</dt>
@@ -84,15 +86,15 @@
     <h2 class="h5 mt-4">Changes since the check before</h2>
     {% if changes is None %}
         <p>There is nothing to compare yet.</p>
-    {% elif not changes.new and not changes.gone %}
+    {% elif not new and not gone %}
         <p>Nothing changed since {{ changes.older.taken_at }}.</p>
     {% else %}
         <p>Compared with {{ changes.older.taken_at }}:</p>
         <ul>
-            {% for ip, kind, value in changes.new %}
+            {% for ip, kind, value in new %}
                 <li><span class="badge text-bg-warning">New</span> {{ ip }}: {{ kind }} {{ value }}</li>
             {% endfor %}
-            {% for ip, kind, value in changes.gone %}
+            {% for ip, kind, value in gone %}
                 <li><span class="badge text-bg-secondary">Gone</span> {{ ip }}: {{ kind }} {{ value }}</li>
             {% endfor %}
         </ul>
