@@ -14,4 +14,6 @@ urlpatterns = [
     path("assets/<int:pk>/edit/", views.asset_edit, name="asset_edit"),
     path("assets/<int:pk>/delete/", views.asset_delete, name="asset_delete"),
     path("assets/<int:pk>/verify/", views.asset_verify, name="asset_verify"),
+    path("assets/<int:pk>/verify-ip/", views.ip_verify_start, name="ip_verify_start"),
+    path("verify/", views.ip_callback, name="ip_callback"),
 ]

@@ -2,7 +2,9 @@
 # Gage Giffin
 # Final Project
 
+import hashlib
 import ipaddress
+from datetime import timedelta
 
 import dns.exception
 import dns.flags
@@ -11,6 +13,7 @@ import dns.resolver
 TXT_PREFIX = "_attack-surface"
 TIMEOUT = 5  # seconds
 MAX_NAMESERVERS = 4  # limits how long a lookup can take
+CODE_LIFETIME = timedelta(minutes=15)
 
 
 class VerificationError(Exception):
@@ -65,3 +68,16 @@ def domain_has_token(domain, token):
         if b"".join(record.strings) == token.encode():
             return True
     return False
+
+
+def hash_code(code):
+    """Return the SHA-256 hash of a one-time code."""
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+def client_ip(request):
+    """Return the IP address the request came from.
+
+    Headers such as X-Forwarded-For are ignored because a visitor can fake them.
+    """
+    return request.META["REMOTE_ADDR"]

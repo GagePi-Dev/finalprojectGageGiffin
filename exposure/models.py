@@ -3,10 +3,15 @@
 # Final Project
 
 import secrets
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower
+from django.utils import timezone
+
+# Home IP addresses change, so proof for an IP runs out
+IP_VERIFIED_FOR = timedelta(days=30)
 
 
 def generate_token():
@@ -34,6 +39,9 @@ class Asset(models.Model):
         max_length=64, default=generate_token, editable=False
     )
     verified_at = models.DateTimeField(null=True, blank=True)
+    # One-time code for IP verification: only its hash is stored
+    callback_hash = models.CharField(max_length=64, blank=True, editable=False)
+    callback_expires_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["value"]
@@ -49,7 +57,11 @@ class Asset(models.Model):
 
     @property
     def is_verified(self):
-        return self.verified_at is not None
+        if self.verified_at is None or self.verified_at > timezone.now():
+            return False
+        if self.kind == self.Kind.IP:
+            return timezone.now() < self.verified_at + IP_VERIFIED_FOR
+        return True
 
 
 class Snapshot(models.Model):

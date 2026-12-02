@@ -2,6 +2,7 @@
 # Gage Giffin
 # Final Project
 
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -10,16 +11,18 @@ import dns.flags
 import dns.resolver
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
-from .forms import AssetForm
+from .forms import AssetEditForm, AssetForm
 from .models import Asset, Finding, Snapshot
 from .verification import (
     MAX_NAMESERVERS,
     VerificationError,
     authoritative_resolver,
     domain_has_token,
+    hash_code,
 )
 
 User = get_user_model()
@@ -380,3 +383,159 @@ class VerifyPageTests(TestCase):
         response = self.client.get(reverse("asset_detail", args=[self.asset.pk]))
         self.assertContains(response, "_attack-surface.example.com")
         self.assertContains(response, self.asset.verify_token)
+
+
+class IpVerificationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.asset = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8"
+        )
+        self.start_url = reverse("ip_verify_start", args=[self.asset.pk])
+        self.client.force_login(self.user)
+        # Like curl: not logged in, and CSRF checks are on
+        self.curl = Client(enforce_csrf_checks=True)
+
+    def set_code(self, code, lifetime=timedelta(minutes=15)):
+        self.asset.callback_hash = hash_code(code)
+        self.asset.callback_expires_at = timezone.now() + lifetime
+        self.asset.save()
+
+    def call(self, code, ip="8.8.8.8", **headers):
+        response = self.curl.post(
+            reverse("ip_callback"), {"code": code}, REMOTE_ADDR=ip, **headers
+        )
+        self.asset.refresh_from_db()
+        return response
+
+    def test_start_shows_a_working_command(self):
+        response = self.client.post(self.start_url)
+        url = response.context["callback_url"]
+        code = response.context["code"]
+        self.assertContains(response, f"curl -4 -d code={code} {url}")
+        self.assertNotIn(code, url)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.asset.refresh_from_db()
+        self.assertEqual(self.asset.callback_hash, hash_code(code))
+        self.assertEqual(self.call(code).status_code, 200)
+        self.assertTrue(self.asset.is_verified)
+
+    def test_start_refuses_get_domains_and_other_users(self):
+        self.assertEqual(self.client.get(self.start_url).status_code, 405)
+        self.asset.kind = Asset.Kind.DOMAIN
+        self.asset.save()
+        self.client.post(self.start_url)
+        self.client.force_login(User.objects.create_user("other"))
+        self.assertEqual(self.client.post(self.start_url).status_code, 404)
+        self.asset.refresh_from_db()
+        self.assertEqual(self.asset.callback_hash, "")
+
+    def test_start_requires_login(self):
+        self.client.logout()
+        response = self.client.post(self.start_url)
+        self.assertRedirects(response, f"{reverse('login')}?next={self.start_url}")
+
+    def test_wrong_ip_is_refused_and_the_code_still_works(self):
+        self.set_code("code")
+        self.assertEqual(self.call("code", ip="9.9.9.9").status_code, 403)
+        self.assertFalse(self.asset.is_verified)
+        self.assertEqual(self.call("code").status_code, 200)
+
+    def test_used_code_is_404(self):
+        self.set_code("code")
+        self.call("code")
+        self.assertEqual(self.call("code").status_code, 404)
+
+    def test_expired_code_is_404(self):
+        self.set_code("code", lifetime=timedelta(minutes=-1))
+        self.assertEqual(self.call("code").status_code, 404)
+        self.assertFalse(self.asset.is_verified)
+
+    def test_unknown_code_is_404(self):
+        self.assertEqual(self.call("nonsense").status_code, 404)
+
+    def test_callback_refuses_get(self):
+        self.set_code("code")
+        response = self.curl.get(reverse("ip_callback"), {"code": "code"})
+        self.assertEqual(response.status_code, 405)
+
+    def test_forwarded_headers_are_ignored(self):
+        self.set_code("code")
+        response = self.call(
+            "code",
+            ip="9.9.9.9",
+            HTTP_X_FORWARDED_FOR="8.8.8.8",
+            HTTP_CF_CONNECTING_IP="8.8.8.8",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_ip_verification_expires_but_domain_does_not(self):
+        self.asset.verified_at = timezone.now() - timedelta(days=29)
+        self.assertTrue(self.asset.is_verified)
+        self.asset.verified_at = timezone.now() - timedelta(days=31)
+        self.assertFalse(self.asset.is_verified)
+        self.asset.kind = Asset.Kind.DOMAIN
+        self.assertTrue(self.asset.is_verified)
+
+    def test_future_verified_at_does_not_count(self):
+        self.asset.verified_at = timezone.now() + timedelta(days=1)
+        self.assertFalse(self.asset.is_verified)
+        self.asset.kind = Asset.Kind.DOMAIN
+        self.assertFalse(self.asset.is_verified)
+
+    def test_code_on_a_domain_is_404(self):
+        self.asset.kind = Asset.Kind.DOMAIN
+        self.set_code("code")
+        self.assertEqual(self.call("code").status_code, 404)
+
+    def test_missing_code_is_404(self):
+        response = self.curl.post(reverse("ip_callback"), REMOTE_ADDR="8.8.8.8")
+        self.assertEqual(response.status_code, 404)
+
+    def call_while(self, action):
+        """Use the code while action() happens in the middle of the request."""
+        self.set_code("code")
+
+        def act_then_return_ip(request):
+            action()
+            return "8.8.8.8"
+
+        with patch("exposure.views.client_ip", act_then_return_ip):
+            return self.curl.post(reverse("ip_callback"), {"code": "code"})
+
+    def test_code_replaced_during_the_callback_is_404(self):
+        response = self.call_while(lambda: self.set_code("new"))
+        self.assertEqual(response.status_code, 404)
+        self.asset.refresh_from_db()
+        self.assertFalse(self.asset.is_verified)
+        self.assertEqual(self.asset.callback_hash, hash_code("new"))
+
+    def test_asset_deleted_during_the_callback_is_404(self):
+        response = self.call_while(Asset.objects.all().delete)
+        self.assertEqual(response.status_code, 404)
+
+    def edit_while(self, action):
+        """Save an edit while action() happens in the middle of the request."""
+        real_is_valid = AssetEditForm.is_valid
+
+        def check_then_act(form):
+            valid = real_is_valid(form)
+            action()
+            return valid
+
+        with patch.object(AssetEditForm, "is_valid", check_then_act):
+            self.client.post(
+                reverse("asset_edit", args=[self.asset.pk]), {"label": "x"}
+            )
+
+    def test_edit_does_not_undo_a_verification(self):
+        self.set_code("code")
+        self.edit_while(lambda: self.call("code"))
+        self.asset.refresh_from_db()
+        self.assertEqual(self.asset.label, "x")
+        self.assertTrue(self.asset.is_verified)
+        self.assertEqual(self.call("code").status_code, 404)
+
+    def test_edit_does_not_bring_back_a_deleted_asset(self):
+        self.edit_while(Asset.objects.all().delete)
+        self.assertFalse(Asset.objects.exists())

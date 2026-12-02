@@ -46,6 +46,24 @@
         </div>
     </div>
 {% endif %}
+{% if not asset.is_verified and asset.kind == "ip" %}
+    <div class="card shadow-sm mt-4">
+        <div class="card-body">
+            <h2 class="h5">Verify that you control this IP address</h2>
+            {% if callback_url %}
+                <p>Run this command from that network within 15 minutes. It is only shown once.</p>
+                <pre class="bg-light p-3"><code>curl -4 -d code={{ code }} {{ callback_url }}</code></pre>
+                <p>Then <a href="{% url 'asset_detail' asset.pk %}">reload this asset</a>.</p>
+            {% else %}
+                <p>You get a command to run from that network. Verification lasts 30 days.</p>
+                <form method="post" action="{% url 'ip_verify_start' asset.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary">Start verification</button>
+                </form>
+            {% endif %}
+        </div>
+    </div>
+{% endif %}
 <p class="mt-3"><a href="{% url 'asset_list' %}">Back to My Assets</a></p>
 
 {% url 'asset_delete' asset.pk as delete_url %}

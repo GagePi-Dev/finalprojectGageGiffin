@@ -4,13 +4,24 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .forms import AssetEditForm, AssetForm
-from .models import Asset
-from .verification import TXT_PREFIX, VerificationError, domain_has_token
+from .models import Asset, generate_token
+from .verification import (
+    CODE_LIFETIME,
+    TXT_PREFIX,
+    VerificationError,
+    client_ip,
+    domain_has_token,
+    hash_code,
+)
 
 
 def get_own_asset(request, pk):
@@ -57,7 +68,9 @@ def asset_edit(request, pk):
     if request.method == "POST":
         form = AssetEditForm(request.POST, instance=asset)
         if form.is_valid():
-            form.save()
+            # Save only the form's fields, so a verification or delete that
+            # happens at the same moment isn't undone
+            Asset.objects.filter(pk=asset.pk).update(**form.cleaned_data)
             messages.success(request, f"Updated {asset.value}.")
             return redirect("asset_detail", pk=asset.pk)
     else:
@@ -98,3 +111,54 @@ def asset_verify(request, pk):
     else:
         messages.error(request, "The TXT record wasn't found, or its value doesn't match.")
     return redirect("asset_detail", pk=asset.pk)
+
+
+@login_required
+@require_POST
+@never_cache
+def ip_verify_start(request, pk):
+    """Make a one-time code and show the command that uses it."""
+    asset = get_own_asset(request, pk)
+    if asset.kind != Asset.Kind.IP:
+        messages.error(request, "Only IP addresses can be verified this way.")
+        return redirect("asset_detail", pk=asset.pk)
+
+    code = generate_token()
+    Asset.objects.filter(pk=asset.pk).update(
+        callback_hash=hash_code(code),
+        callback_expires_at=timezone.now() + CODE_LIFETIME,
+    )
+
+    callback_url = request.build_absolute_uri(reverse("ip_callback"))
+    context = {"asset": asset, "callback_url": callback_url, "code": code}
+    return render(request, "exposure/asset_detail.html", context)
+
+
+# curl has no login or CSRF token; the secret code takes their place
+@csrf_exempt
+@require_POST
+def ip_callback(request):
+    """Verify an IP asset if the request comes from that IP address."""
+    # The code is in the body, because addresses end up in server logs
+    code = request.POST.get("code", "")
+    asset = get_object_or_404(
+        Asset,
+        kind=Asset.Kind.IP,
+        callback_hash=hash_code(code),
+        callback_expires_at__gt=timezone.now(),
+    )
+    if client_ip(request) != asset.value:
+        return HttpResponse(
+            "This request didn't come from the asset's IP address.\n",
+            status=403,
+            content_type="text/plain",
+        )
+
+    # Only if this is still the current code. Clearing the hash means it can't
+    # be used again
+    updated = Asset.objects.filter(
+        pk=asset.pk, callback_hash=asset.callback_hash
+    ).update(verified_at=timezone.now(), callback_hash="", callback_expires_at=None)
+    if not updated:
+        raise Http404
+    return HttpResponse(f"Verified {asset.value}.\n", content_type="text/plain")
