@@ -20,6 +20,14 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from .changes import (
+    changes_since,
+    compare,
+    exploited_cves,
+    finding_set,
+    latest_changes,
+    sort_key,
+)
 from .checks import MAX_ADDRESSES, REUSE_FOR, CheckError, check_asset
 from .clients import ClientError, fetch_internetdb, fetch_kev
 from .forms import AssetEditForm, AssetForm
@@ -895,3 +903,142 @@ class CheckTests(TestCase):
         self.assertEqual(self.asset.owner, self.user)
         self.assertEqual(self.asset.kind, Asset.Kind.IP)
         self.assertEqual(self.asset.value, "8.8.8.8")
+
+
+class ChangeTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.asset = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8"
+        )
+        self.url = reverse("asset_detail", args=[self.asset.pk])
+        self.client.force_login(self.user)
+
+    def add_check(self, days_ago, *findings):
+        """Save a check. Each finding is (ip, kind, value)."""
+        snapshot = Snapshot.objects.create(asset=self.asset)
+        for ip, kind, value in findings:
+            snapshot.findings.create(ip=ip, kind=kind, value=value)
+        # taken_at is filled in automatically, so change it afterwards
+        Snapshot.objects.filter(pk=snapshot.pk).update(
+            taken_at=timezone.now() - timedelta(days=days_ago)
+        )
+        snapshot.refresh_from_db()
+        return snapshot
+
+    def test_compare_finds_new_and_gone(self):
+        older = self.add_check(2, ("8.8.8.8", "port", "80"), ("8.8.8.8", "port", "443"))
+        newer = self.add_check(1, ("8.8.8.8", "port", "443"), ("8.8.8.8", "port", "22"))
+        changes = compare(older, newer)
+        self.assertEqual(changes["new"], [("8.8.8.8", "port", "22")])
+        self.assertEqual(changes["gone"], [("8.8.8.8", "port", "80")])
+
+    def test_same_findings_are_no_change(self):
+        older = self.add_check(2, ("8.8.8.8", "port", "80"))
+        newer = self.add_check(1, ("8.8.8.8", "port", "80"))
+        changes = compare(older, newer)
+        self.assertEqual((changes["new"], changes["gone"]), ([], []))
+
+    def test_same_port_on_another_address_is_a_change(self):
+        older = self.add_check(2, ("8.8.8.8", "port", "80"))
+        newer = self.add_check(1, ("8.8.4.4", "port", "80"))
+        changes = compare(older, newer)
+        self.assertEqual(changes["new"], [("8.8.4.4", "port", "80")])
+        self.assertEqual(changes["gone"], [("8.8.8.8", "port", "80")])
+
+    def test_check_with_no_findings_means_everything_is_gone(self):
+        older = self.add_check(2, ("8.8.8.8", "port", "80"))
+        changes = compare(older, self.add_check(1))
+        self.assertEqual(changes["gone"], [("8.8.8.8", "port", "80")])
+
+    def test_ports_sort_by_number(self):
+        snapshot = self.add_check(
+            1, ("8.8.8.8", "port", "443"), ("8.8.8.8", "port", "80")
+        )
+        ports = [value for ip, kind, value in sorted(finding_set(snapshot), key=sort_key)]
+        self.assertEqual(ports, ["80", "443"])
+
+    def test_port_that_is_not_a_number_does_not_crash_the_page(self):
+        self.add_check(1, ("8.8.8.8", "port", "80"), ("8.8.8.8", "port", "http"))
+        self.assertContains(self.client.get(self.url), "http")
+
+    def test_latest_changes_uses_the_last_two_checks(self):
+        self.assertIsNone(latest_changes(self.asset))
+        self.add_check(3, ("8.8.8.8", "port", "21"))
+        self.assertIsNone(latest_changes(self.asset))
+        middle = self.add_check(2)
+        newest = self.add_check(1)
+        changes = latest_changes(self.asset)
+        self.assertEqual((changes["older"], changes["newer"]), (middle, newest))
+
+    def test_changes_since_picks_the_last_check_before_the_date(self):
+        self.add_check(20)
+        before = self.add_check(8)
+        self.add_check(3)
+        newest = self.add_check(1)
+        changes = changes_since(self.asset, timezone.now() - timedelta(days=7))
+        self.assertEqual((changes["older"], changes["newer"]), (before, newest))
+
+    def test_changes_since_falls_back_to_the_earliest_check(self):
+        earliest = self.add_check(3)
+        self.add_check(2)
+        self.add_check(1)
+        changes = changes_since(self.asset, timezone.now() - timedelta(days=7))
+        self.assertEqual(changes["older"], earliest)
+
+    def test_changes_since_with_nothing_to_compare(self):
+        week_ago = timezone.now() - timedelta(days=7)
+        self.assertIsNone(changes_since(self.asset, week_ago))
+        self.add_check(9)
+        self.assertIsNone(changes_since(self.asset, week_ago))
+        self.add_check(8)  # both checks are older than a week
+        self.assertIsNone(changes_since(self.asset, week_ago))
+
+    def test_checks_of_other_assets_are_ignored(self):
+        other = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.IP, value="1.1.1.1"
+        )
+        Snapshot.objects.create(asset=other)
+        self.add_check(1)
+        self.assertIsNone(latest_changes(self.asset))
+
+    def test_exploited_cves_needs_kev_and_the_finding(self):
+        CVE.objects.create(cve_id="CVE-2026-1", in_kev=True)
+        CVE.objects.create(cve_id="CVE-2026-2", in_kev=False)
+        CVE.objects.create(cve_id="CVE-2026-3", in_kev=True)  # not found here
+        snapshot = self.add_check(
+            1,
+            ("8.8.8.8", "cve", "CVE-2026-1"),
+            ("8.8.8.8", "cve", "CVE-2026-2"),
+            ("8.8.8.8", "software", "CVE-2026-3"),
+        )
+        ids = [cve.cve_id for cve in exploited_cves(snapshot)]
+        self.assertEqual(ids, ["CVE-2026-1"])
+
+    def test_page_shows_changes_and_exploited_cves(self):
+        CVE.objects.create(cve_id="CVE-2026-1", in_kev=True, name="Example Bug")
+        self.add_check(2, ("8.8.8.8", "port", "80"))
+        self.add_check(1, ("8.8.8.8", "cve", "CVE-2026-1"))
+        response = self.client.get(self.url)
+        self.assertContains(response, "Actively exploited")
+        self.assertContains(response, "Example Bug")
+        self.assertContains(response, "8.8.8.8: cve CVE-2026-1")
+        self.assertContains(response, "8.8.8.8: port 80")
+        self.assertContains(response, "table-danger", count=1)
+
+    def test_page_for_a_first_check(self):
+        self.add_check(1, ("8.8.8.8", "port", "80"))
+        response = self.client.get(self.url)
+        self.assertContains(response, "There is nothing to compare yet.")
+        self.assertNotContains(response, "Actively exploited")
+
+    def test_page_lists_ten_checks(self):
+        for days in range(12):
+            self.add_check(days)
+        response = self.client.get(self.url)
+        self.assertEqual(len(response.context["history"]), 10)
+
+    def test_page_is_404_for_other_users(self):
+        self.add_check(1)
+        self.client.force_login(User.objects.create_user("other"))
+        self.assertEqual(self.client.get(self.url).status_code, 404)

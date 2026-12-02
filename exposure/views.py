@@ -4,6 +4,7 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Count
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,6 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from .changes import exploited_cves, finding_set, latest_changes, sort_key
 from .checks import CheckError, check_asset
 from .forms import AssetEditForm, AssetForm
 from .models import Asset, generate_token
@@ -24,10 +26,28 @@ from .verification import (
     hash_code,
 )
 
+HISTORY_LENGTH = 10  # how many past checks the asset page lists
+
 
 def get_own_asset(request, pk):
     """Return the asset if the user owns it, otherwise 404."""
     return get_object_or_404(Asset, pk=pk, owner=request.user)
+
+
+def asset_context(asset):
+    """Return what the asset page shows."""
+    context = {
+        "asset": asset,
+        "txt_name": f"{TXT_PREFIX}.{asset.value}",
+        "latest": asset.snapshots.first(),
+        "changes": latest_changes(asset),
+        "history": asset.snapshots.annotate(total=Count("findings"))[:HISTORY_LENGTH],
+    }
+    if context["latest"]:
+        context["findings"] = sorted(finding_set(context["latest"]), key=sort_key)
+        context["exploited"] = exploited_cves(context["latest"])
+        context["exploited_ids"] = {cve.cve_id for cve in context["exploited"]}
+    return context
 
 
 def home(request):
@@ -43,8 +63,7 @@ def asset_list(request):
 @login_required
 def asset_detail(request, pk):
     asset = get_own_asset(request, pk)
-    context = {"asset": asset, "txt_name": f"{TXT_PREFIX}.{asset.value}"}
-    return render(request, "exposure/asset_detail.html", context)
+    return render(request, "exposure/asset_detail.html", asset_context(asset))
 
 
 @login_required
@@ -131,7 +150,7 @@ def ip_verify_start(request, pk):
     )
 
     callback_url = request.build_absolute_uri(reverse("ip_callback"))
-    context = {"asset": asset, "callback_url": callback_url, "code": code}
+    context = {**asset_context(asset), "callback_url": callback_url, "code": code}
     return render(request, "exposure/asset_detail.html", context)
 
 
