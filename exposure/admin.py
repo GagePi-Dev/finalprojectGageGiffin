@@ -9,7 +9,7 @@ from .models import CVE, Asset, Finding, Snapshot
 
 @admin.register(Asset)
 class AssetAdmin(admin.ModelAdmin):
-    list_display = ("value", "kind", "label", "owner", "created_at")
+    list_display = ("value", "kind", "label", "owner", "verified_at", "created_at")
     list_filter = ("kind",)
     search_fields = ("value", "label", "owner__username")
 

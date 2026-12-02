@@ -10,6 +10,7 @@ from django.core.validators import DomainNameValidator
 from accounts.forms import BootstrapFormMixin
 
 from .models import Asset
+from .verification import TXT_PREFIX
 
 validate_domain = DomainNameValidator(accept_idna=False)
 
@@ -40,6 +41,9 @@ class AssetForm(BootstrapFormMixin, forms.ModelForm):
             last_part = value.split(".")[-1]
             if last_part[0].isdigit():
                 raise forms.ValidationError("Enter a valid domain name.")
+            # Leave room for the TXT record's name (253 is the DNS limit)
+            if len(f"{TXT_PREFIX}.{value}") > 253:
+                raise forms.ValidationError("This domain name is too long to verify.")
             self.instance.kind = Asset.Kind.DOMAIN
         else:
             if ip.version != 4 or not ip.is_global or ip.is_multicast:

@@ -2,9 +2,16 @@
 # Gage Giffin
 # Final Project
 
+import secrets
+
 from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower
+
+
+def generate_token():
+    # 43 random URL-safe characters, hard to guess
+    return secrets.token_urlsafe(32)
 
 
 class Asset(models.Model):
@@ -22,6 +29,11 @@ class Asset(models.Model):
     label = models.CharField(max_length=100, blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Proof of ownership: the token to publish, and when it was found
+    verify_token = models.CharField(
+        max_length=64, default=generate_token, editable=False
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["value"]
@@ -34,6 +46,10 @@ class Asset(models.Model):
 
     def __str__(self):
         return self.value
+
+    @property
+    def is_verified(self):
+        return self.verified_at is not None
 
 
 class Snapshot(models.Model):

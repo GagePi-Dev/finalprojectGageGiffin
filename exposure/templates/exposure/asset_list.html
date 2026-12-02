@@ -11,7 +11,7 @@
     <div class="table-responsive">
         <table class="table bg-white shadow-sm">
             <thead>
-                <tr><th>Address</th><th>Type</th><th>Label</th></tr>
+                <tr><th>Address</th><th>Type</th><th>Label</th><th>Ownership</th></tr>
             </thead>
             <tbody>
                 {% for asset in assets %}
@@ -19,6 +19,7 @@
                         <td><a href="{% url 'asset_detail' asset.pk %}">{{ asset.value }}</a></td>
                         <td>{{ asset.get_kind_display }}</td>
                         <td>{{ asset.label }}</td>
+                        <td>{% include "exposure/partials/verified_badge.html" %}</td>
                     </tr>
                 {% endfor %}
             </tbody>

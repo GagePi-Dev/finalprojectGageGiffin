@@ -2,6 +2,12 @@
 # Gage Giffin
 # Final Project
 
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import dns.exception
+import dns.flags
+import dns.resolver
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.test import TestCase
@@ -9,6 +15,12 @@ from django.urls import reverse
 
 from .forms import AssetForm
 from .models import Asset, Finding, Snapshot
+from .verification import (
+    MAX_NAMESERVERS,
+    VerificationError,
+    authoritative_resolver,
+    domain_has_token,
+)
 
 User = get_user_model()
 
@@ -105,6 +117,14 @@ class AssetFormTests(TestCase):
         self.assertTrue(form.is_valid())
         self.assertEqual(form.cleaned_data["value"], "example.com")
 
+    def test_domain_too_long_to_verify_is_refused(self):
+        # "_attack-surface." takes 16 of the 253 characters
+        longest = ".".join(["a" * 63, "a" * 63, "a" * 63, "a" * 41, "com"])
+        too_long = ".".join(["a" * 63, "a" * 63, "a" * 63, "a" * 42, "com"])
+        self.assertEqual(len(longest), 237)
+        self.assertTrue(self.make_form(longest).is_valid())
+        self.assertIn("value", self.make_form(too_long).errors)
+
     def test_duplicate_shows_an_error(self):
         Asset.objects.create(
             owner=self.user, kind=Asset.Kind.DOMAIN, value="example.com"
@@ -183,3 +203,180 @@ class AssetPageTests(TestCase):
         self.assertEqual(self.client.post(reverse("asset_delete", args=[pk])).status_code, 404)
         self.other_asset.refresh_from_db()
         self.assertEqual(self.other_asset.label, "")
+
+
+class FakeAnswer(list):
+    """A list of records that also has the reply's flags, like a real answer."""
+
+    def __init__(self, records, flags=dns.flags.AA):
+        super().__init__(records)
+        self.response = SimpleNamespace(flags=flags)
+
+
+class DomainTokenTests(TestCase):
+    """domain_has_token() with a fake DNS answer, so no internet is needed."""
+
+    def lookup(self, **resolve):
+        with patch("exposure.verification.authoritative_resolver") as resolver:
+            resolver.return_value.resolve.configure_mock(**resolve)
+            return domain_has_token("example.com", "the-token")
+
+    def test_correct_token(self):
+        record = SimpleNamespace(strings=[b"the-token"])
+        self.assertTrue(self.lookup(return_value=FakeAnswer([record])))
+
+    def test_token_in_pieces_among_other_records(self):
+        other = SimpleNamespace(strings=[b"v=spf1 -all"])
+        record = SimpleNamespace(strings=[b"the-", b"token"])
+        self.assertTrue(self.lookup(return_value=FakeAnswer([other, record])))
+
+    def test_wrong_token(self):
+        record = SimpleNamespace(strings=[b"another-token"])
+        self.assertFalse(self.lookup(return_value=FakeAnswer([record])))
+
+    def test_answer_that_is_not_authoritative_is_an_error(self):
+        record = SimpleNamespace(strings=[b"the-token"])
+        with self.assertRaises(VerificationError):
+            self.lookup(return_value=FakeAnswer([record], flags=0))
+
+    def test_no_record(self):
+        self.assertFalse(self.lookup(side_effect=dns.resolver.NXDOMAIN))
+
+    def test_timeout_is_an_error(self):
+        with self.assertRaises(VerificationError):
+            self.lookup(side_effect=dns.exception.Timeout)
+
+
+class AuthoritativeResolverTests(TestCase):
+    def build(self, addresses):
+        """Build a resolver for a domain with one nameserver at these addresses."""
+        nameservers = [SimpleNamespace(target="ns.example.com")]
+        records = [SimpleNamespace(address=address) for address in addresses]
+        with (
+            patch("exposure.verification.dns.resolver.zone_for_name"),
+            patch(
+                "exposure.verification.dns.resolver.resolve",
+                side_effect=[nameservers, records],
+            ),
+        ):
+            return authoritative_resolver("example.com")
+
+    def test_private_nameservers_are_skipped(self):
+        resolver = self.build(["192.168.1.5", "8.8.8.8", "127.0.0.1"])
+        self.assertEqual(resolver.nameservers, ["8.8.8.8"])
+
+    def test_recursion_is_off(self):
+        self.assertEqual(self.build(["8.8.8.8"]).flags, 0)
+
+    def test_multicast_nameservers_are_skipped(self):
+        resolver = self.build(["224.0.0.251", "8.8.8.8"])
+        self.assertEqual(resolver.nameservers, ["8.8.8.8"])
+
+    def test_only_a_few_nameservers_are_looked_up(self):
+        nameservers = [SimpleNamespace(target=f"ns{n}.example.com") for n in range(40)]
+        timeouts = [dns.exception.Timeout] * 40
+        with (
+            patch("exposure.verification.dns.resolver.zone_for_name"),
+            patch(
+                "exposure.verification.dns.resolver.resolve",
+                side_effect=[nameservers] + timeouts,
+            ) as resolve,
+        ):
+            with self.assertRaises(VerificationError):
+                authoritative_resolver("example.com")
+        self.assertEqual(resolve.call_count, 1 + MAX_NAMESERVERS)
+
+    def test_only_private_nameservers_is_an_error(self):
+        with self.assertRaises(VerificationError):
+            self.build(["192.168.1.5"])
+
+
+class VerifyPageTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.asset = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.DOMAIN, value="example.com"
+        )
+        self.url = reverse("asset_verify", args=[self.asset.pk])
+        self.client.force_login(self.user)
+
+    def verify(self, **result):
+        with patch("exposure.views.domain_has_token", **result) as lookup:
+            response = self.client.post(self.url)
+        self.asset.refresh_from_db()
+        return response, lookup
+
+    def test_found_token_verifies_the_asset(self):
+        response, lookup = self.verify(return_value=True)
+        lookup.assert_called_once_with("example.com", self.asset.verify_token)
+        self.assertTrue(self.asset.is_verified)
+
+    def test_missing_token_does_not_verify(self):
+        self.verify(return_value=False)
+        self.assertFalse(self.asset.is_verified)
+
+    def test_failed_lookup_does_not_verify(self):
+        response, lookup = self.verify(side_effect=VerificationError("Failed."))
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(self.asset.is_verified)
+
+    def test_asset_deleted_during_the_lookup_stays_deleted(self):
+        def delete_then_find(domain, token):
+            Asset.objects.filter(pk=self.asset.pk).delete()
+            return True
+
+        with patch("exposure.views.domain_has_token", side_effect=delete_then_find):
+            self.client.post(self.url)
+        self.assertEqual(Asset.objects.count(), 0)
+
+    def test_edit_during_the_lookup_is_kept(self):
+        def edit_then_find(domain, token):
+            Asset.objects.filter(pk=self.asset.pk).update(label="new label")
+            return True
+
+        self.verify(side_effect=edit_then_find)
+        self.assertEqual(self.asset.label, "new label")
+        self.assertTrue(self.asset.is_verified)
+
+    def test_ip_assets_are_refused(self):
+        self.asset.kind = Asset.Kind.IP
+        self.asset.save()
+        response, lookup = self.verify(return_value=True)
+        lookup.assert_not_called()
+        self.assertFalse(self.asset.is_verified)
+
+    def test_another_users_asset_is_404(self):
+        self.client.force_login(User.objects.create_user("other"))
+        response, lookup = self.verify(return_value=True)
+        self.assertEqual(response.status_code, 404)
+        lookup.assert_not_called()
+        self.assertFalse(self.asset.is_verified)
+
+    def test_login_is_required(self):
+        self.client.logout()
+        response, lookup = self.verify(return_value=True)
+        self.assertRedirects(response, f"{reverse('login')}?next={self.url}")
+        self.assertFalse(self.asset.is_verified)
+
+    def test_get_is_refused(self):
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_editing_cannot_verify(self):
+        self.client.post(
+            reverse("asset_edit", args=[self.asset.pk]),
+            {"label": "x", "verified_at": "2026-12-02 12:00"},
+        )
+        self.asset.refresh_from_db()
+        self.assertEqual(self.asset.label, "x")
+        self.assertFalse(self.asset.is_verified)
+
+    def test_each_asset_gets_its_own_token(self):
+        other = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.DOMAIN, value="example.org"
+        )
+        self.assertNotEqual(self.asset.verify_token, other.verify_token)
+
+    def test_detail_page_shows_the_record(self):
+        response = self.client.get(reverse("asset_detail", args=[self.asset.pk]))
+        self.assertContains(response, "_attack-surface.example.com")
+        self.assertContains(response, self.asset.verify_token)
