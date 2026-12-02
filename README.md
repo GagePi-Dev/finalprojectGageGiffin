@@ -28,6 +28,31 @@ All values you send must be text. On a public site, only use the API over HTTPS.
 
 The same information is in the app at `/api/docs/`.
 
+## MCP Server
+
+The MCP server lets Claude Code answer questions such as "What changed on my servers this week, and is anything actively exploited?" It only calls the REST API, so it sees only your own assets and follows the same rules as the website.
+
+| Tool | What it does |
+|---|---|
+| `list_assets` | Lists your assets with their risk ratings |
+| `get_exposure` | Shows the ports, software and CVEs seen on one asset |
+| `get_changes` | Shows what is new or gone, for one asset or all of them |
+| `list_exploited_vulns` | Lists your CVEs that attackers are actively exploiting |
+| `check_asset` | Checks a verified asset now (the only tool that changes anything) |
+
+To set it up:
+
+1. From the project folder, install the requirements: `.venv/bin/pip install -r requirements.txt`
+2. Start the app and make a token on its **API Token** page.
+3. Put the token in `.env` as `ATTACKSURFACE_API_TOKEN`. Keep it private.
+4. From the project folder, add the server to Claude Code:
+
+```bash
+claude mcp add attack-surface-monitor -- "$PWD/.venv/bin/python" "$PWD/mcp_server/server.py"
+```
+
+The app must be running while you use the tools.
+
 ## AI Usage
 
 ### What the AI Did
