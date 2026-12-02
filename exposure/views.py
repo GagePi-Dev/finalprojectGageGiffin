@@ -17,6 +17,7 @@ from .changes import exploited_cves, finding_set, latest_changes, sort_key
 from .checks import CheckError, check_asset
 from .forms import AssetEditForm, AssetForm
 from .models import Asset, Finding, generate_token
+from .ports import service_name
 from .ratings import RATINGS, rate
 from .verification import (
     CODE_LIFETIME,
@@ -35,10 +36,23 @@ def get_own_asset(request, pk):
     return get_object_or_404(Asset, pk=pk, owner=request.user)
 
 
-def with_kind_names(findings):
-    """Swap each kind for its readable name, such as "Open port"."""
+def display_findings(findings):
+    """Add what a page shows: a readable kind, and the usual service for a port."""
     names = dict(Finding.Kind.choices)
-    return [(ip, names.get(kind, kind), value) for ip, kind, value in findings]
+    rows = []
+    for ip, kind, value in findings:
+        service = ""
+        if kind == Finding.Kind.PORT:
+            service = service_name(value) or "Unknown"
+        rows.append(
+            {
+                "ip": ip,
+                "kind": names.get(kind, kind),
+                "value": value,
+                "service": service,
+            }
+        )
+    return rows
 
 
 def asset_context(asset):
@@ -52,11 +66,11 @@ def asset_context(asset):
     }
     context["rating"] = rate(context["latest"])
     if context["changes"]:
-        context["new"] = with_kind_names(context["changes"]["new"])
-        context["gone"] = with_kind_names(context["changes"]["gone"])
+        context["new"] = display_findings(context["changes"]["new"])
+        context["gone"] = display_findings(context["changes"]["gone"])
     if context["latest"]:
         findings = sorted(finding_set(context["latest"]), key=sort_key)
-        context["findings"] = with_kind_names(findings)
+        context["findings"] = display_findings(findings)
         context["exploited"] = exploited_cves(context["latest"])
         context["exploited_ids"] = {cve.cve_id for cve in context["exploited"]}
     return context

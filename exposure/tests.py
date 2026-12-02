@@ -32,6 +32,7 @@ from .checks import MAX_ADDRESSES, REUSE_FOR, CheckError, check_asset
 from .clients import ClientError, fetch_internetdb, fetch_kev
 from .forms import AssetEditForm, AssetForm
 from .models import CVE, Asset, Finding, Snapshot
+from .ports import service_name
 from .ratings import rate
 from .verification import (
     MAX_NAMESERVERS,
@@ -1134,3 +1135,38 @@ class RatingTests(TestCase):
         asset = self.add_asset("8.8.8.8", ("cve", "CVE-2026-1"))
         response = self.client.get(reverse("asset_detail", args=[asset.pk]))
         self.assertContains(response, "Critical")
+
+
+class PortTests(TestCase):
+    def test_common_ports_have_names(self):
+        for port, name in (("22", "SSH"), ("80", "HTTP"), ("443", "HTTPS")):
+            self.assertEqual(service_name(port), name)
+
+    def test_other_values_have_no_name(self):
+        for value in ("41234", "http", "", "-22"):
+            with self.subTest(value):
+                self.assertEqual(service_name(value), "")
+
+    def test_page_names_ports_only(self):
+        user = User.objects.create_user("gage")
+        self.client.force_login(user)
+        asset = Asset.objects.create(owner=user, kind=Asset.Kind.IP, value="8.8.8.8")
+        older = Snapshot.objects.create(asset=asset)
+        older.findings.create(ip="8.8.8.8", kind="port", value="23")
+        newer = Snapshot.objects.create(asset=asset)
+        for kind, value in (
+            ("port", "22"),
+            ("port", "41234"),
+            ("software", "443"),  # a number, but not a port
+            ("cve", "CVE-2026-1"),
+        ):
+            newer.findings.create(ip="8.8.8.8", kind=kind, value=value)
+        response = self.client.get(reverse("asset_detail", args=[asset.pk]))
+        services = {row["value"]: row["service"] for row in response.context["findings"]}
+        self.assertEqual(
+            services, {"22": "SSH", "41234": "Unknown", "443": "", "CVE-2026-1": ""}
+        )
+        self.assertContains(response, "Open port 22 (SSH)")
+        self.assertContains(response, "Open port 23 (Telnet)")
+        self.assertContains(response, "<td>SSH</td>", html=True)
+        self.assertContains(response, "Usual service")
