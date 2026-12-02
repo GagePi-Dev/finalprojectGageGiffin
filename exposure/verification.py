@@ -14,10 +14,17 @@ TXT_PREFIX = "_attack-surface"
 TIMEOUT = 5  # seconds
 MAX_NAMESERVERS = 4  # limits how long a lookup can take
 CODE_LIFETIME = timedelta(minutes=15)
+# A retired range that Python still counts as public
+RETIRED_RANGE = ipaddress.ip_network("192.88.99.0/24")
 
 
 class VerificationError(Exception):
     """The lookup itself failed, so we can't tell if the token is there."""
+
+
+def is_public(ip):
+    """Return True if an IP address is a normal public one."""
+    return ip.is_global and not ip.is_multicast and ip not in RETIRED_RANGE
 
 
 def authoritative_resolver(domain):
@@ -37,7 +44,7 @@ def authoritative_resolver(domain):
             # The domain's owner controls these addresses, so never contact
             # a private or multicast one
             ip = ipaddress.ip_address(record.address)
-            if ip.is_global and not ip.is_multicast:
+            if is_public(ip):
                 addresses.append(record.address)
     if not addresses:
         raise VerificationError("No usable nameservers were found.")

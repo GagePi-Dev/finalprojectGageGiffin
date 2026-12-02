@@ -64,6 +64,24 @@
         </div>
     </div>
 {% endif %}
+{% if asset.is_verified %}
+    <form method="post" action="{% url 'asset_check' asset.pk %}" class="mt-4">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary">Check now</button>
+    </form>
+{% endif %}
+{% with snapshot=asset.snapshots.first %}
+    {% if snapshot %}
+        <h2 class="h5 mt-4">Latest check: {{ snapshot.taken_at }}</h2>
+        <ul>
+            {% for finding in snapshot.findings.all %}
+                <li>{{ finding.ip }}: {{ finding.get_kind_display }} {{ finding.value }}</li>
+            {% empty %}
+                <li>Nothing is known about this asset.</li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+{% endwith %}
 <p class="mt-3"><a href="{% url 'asset_list' %}">Back to My Assets</a></p>
 
 {% url 'asset_delete' asset.pk as delete_url %}

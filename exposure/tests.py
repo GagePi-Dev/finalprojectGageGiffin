@@ -2,6 +2,7 @@
 # Gage Giffin
 # Final Project
 
+import json
 from datetime import date, timedelta
 from io import StringIO
 from types import SimpleNamespace
@@ -9,15 +10,17 @@ from unittest.mock import patch
 
 import dns.exception
 import dns.flags
+import dns.message
 import dns.resolver
 import httpx
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from .checks import MAX_ADDRESSES, REUSE_FOR, CheckError, check_asset
 from .clients import ClientError, fetch_internetdb, fetch_kev
 from .forms import AssetEditForm, AssetForm
 from .models import CVE, Asset, Finding, Snapshot
@@ -94,6 +97,7 @@ class AssetFormTests(TestCase):
             "100.64.0.1",  # carrier-grade NAT
             "203.0.113.5",  # reserved for documentation
             "224.0.0.1",  # multicast
+            "192.88.99.1",  # retired range
             "0.0.0.0",
             "2001:4860:4860::8888",  # IPv6
             "999.1.1.1",
@@ -589,6 +593,12 @@ class InternetDbTests(TestCase):
             {"status_code": 200, "json": {**self.answer, "ports": ["443"]}},
             {"status_code": 200, "json": {**self.answer, "vulns": None}},
             {"status_code": 200, "json": {**self.answer, "cpes": [1]}},
+            {"status_code": 200, "json": {**self.answer, "ip": "9.9.9.9"}},
+            {"status_code": 200, "json": {**self.answer, "ports": [0]}},
+            {"status_code": 200, "json": {**self.answer, "ports": [65536]}},
+            {"status_code": 200, "json": {**self.answer, "cpes": [""]}},
+            # json.dumps writes the bad character as an escape, as a server could
+            {"status_code": 200, "text": json.dumps({**self.answer, "vulns": ["\ud800"]})},
         ]
         for bad in bad_answers:
             with self.subTest(bad), fake_get(**bad):
@@ -661,3 +671,227 @@ class KevTests(TestCase):
             with self.assertRaises(RuntimeError):
                 self.update(self.entry("CVE-2026-2"))
         self.assertTrue(CVE.objects.get().in_kev)
+
+
+class CheckTests(TestCase):
+    answer = {
+        "ports": [80, 443, 443],
+        "cpes": ["cpe:/a:openbsd:openssh"],
+        "vulns": ["CVE-2024-6387"],
+    }
+
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.asset = Asset.objects.create(
+            owner=self.user,
+            kind=Asset.Kind.IP,
+            value="8.8.8.8",
+            verified_at=timezone.now(),
+        )
+        self.url = reverse("asset_check", args=[self.asset.pk])
+        self.client.force_login(self.user)
+        # No test may reach the network: every lookup is replaced
+        fetch = patch("exposure.checks.fetch_internetdb", return_value=self.answer)
+        resolve = patch("exposure.checks.dns.resolver.resolve")
+        self.fetch = fetch.start()
+        self.resolve = resolve.start()
+        self.addCleanup(fetch.stop)
+        self.addCleanup(resolve.stop)
+
+    def make_domain(self, *addresses):
+        self.asset.kind = Asset.Kind.DOMAIN
+        self.asset.value = "example.com"
+        self.asset.save()
+        self.resolve.return_value = [SimpleNamespace(address=a) for a in addresses]
+
+    def assert_refused(self):
+        with self.assertRaises(CheckError):
+            check_asset(self.asset)
+        self.assertFalse(Snapshot.objects.exists())
+
+    def test_check_saves_a_snapshot_without_duplicates(self):
+        snapshot, created = check_asset(self.asset)
+        self.assertTrue(created)
+        found = set(snapshot.findings.values_list("ip", "kind", "value"))
+        self.assertEqual(
+            found,
+            {
+                ("8.8.8.8", "port", "80"),
+                ("8.8.8.8", "port", "443"),
+                ("8.8.8.8", "software", "cpe:/a:openbsd:openssh"),
+                ("8.8.8.8", "cve", "CVE-2024-6387"),
+            },
+        )
+        self.assertEqual(snapshot.findings.count(), 4)
+
+    def test_unverified_asset_is_refused_before_any_lookup(self):
+        for value in ("8.8.8.8", "example.com"):
+            self.asset.verified_at = None
+            self.asset.kind = Asset.Kind.IP
+            if value == "example.com":
+                self.make_domain("8.8.8.8")
+            self.assert_refused()
+        self.fetch.assert_not_called()
+        self.resolve.assert_not_called()
+
+    def test_expired_ip_verification_is_refused(self):
+        self.asset.verified_at = timezone.now() - timedelta(days=31)
+        self.assert_refused()
+        self.fetch.assert_not_called()
+
+    def test_unverified_asset_cannot_reuse_a_snapshot(self):
+        check_asset(self.asset)
+        self.asset.verified_at = None
+        with self.assertRaises(CheckError):
+            check_asset(self.asset)
+
+    def test_domain_checks_every_address(self):
+        self.make_domain("8.8.4.4", "8.8.8.8")
+        snapshot, created = check_asset(self.asset)
+        ips = set(snapshot.findings.values_list("ip", flat=True))
+        self.assertEqual(ips, {"8.8.4.4", "8.8.8.8"})
+
+    def test_one_address_that_is_not_public_refuses_the_check(self):
+        for address in (
+            "192.168.1.5",
+            "127.0.0.1",
+            "169.254.1.1",
+            "224.0.0.1",
+            "192.88.99.1",
+        ):
+            with self.subTest(address):
+                self.make_domain("8.8.8.8", address)
+                self.assert_refused()
+        self.fetch.assert_not_called()
+
+    def test_ip_value_that_skipped_the_form_is_refused(self):
+        for value in ("10.0.0.1", "not an ip", "2001:4860:4860::8888"):
+            with self.subTest(value):
+                self.asset.value = value
+                self.assert_refused()
+        self.fetch.assert_not_called()
+
+    def test_too_many_addresses_are_refused(self):
+        self.make_domain(*[f"8.8.8.{n}" for n in range(MAX_ADDRESSES + 1)])
+        self.assert_refused()
+        self.fetch.assert_not_called()
+
+    def test_dns_problems_are_refused(self):
+        self.make_domain()
+        problems = (
+            dns.resolver.NXDOMAIN(),
+            dns.resolver.NoAnswer(response=dns.message.make_query("example.com", "A")),
+            dns.exception.Timeout(),
+        )
+        for problem in problems:
+            with self.subTest(problem):
+                self.resolve.side_effect = problem
+                self.assert_refused()
+
+    def test_one_failed_lookup_saves_nothing(self):
+        self.make_domain("8.8.4.4", "8.8.8.8")
+        self.fetch.side_effect = [self.answer, ClientError("down")]
+        self.assert_refused()
+
+    def test_nothing_known_saves_an_empty_snapshot(self):
+        self.fetch.return_value = None
+        snapshot, created = check_asset(self.asset)
+        self.assertTrue(created)
+        self.assertEqual(snapshot.findings.count(), 0)
+
+    def test_asset_deleted_during_the_check(self):
+        def delete_then_answer(ip):
+            Asset.objects.all().delete()
+            return self.answer
+
+        self.fetch.side_effect = delete_then_answer
+        self.assert_refused()
+
+    def test_recent_snapshot_is_reused_until_it_is_an_hour_old(self):
+        first, created = check_asset(self.asset)
+        again, created = check_asset(self.asset)
+        self.assertFalse(created)
+        self.assertEqual(again, first)
+        Snapshot.objects.update(
+            taken_at=timezone.now() - REUSE_FOR + timedelta(minutes=1)
+        )
+        again, created = check_asset(self.asset)
+        self.assertFalse(created)
+        self.assertEqual(self.fetch.call_count, 1)
+
+        Snapshot.objects.update(taken_at=timezone.now() - REUSE_FOR)
+        newer, created = check_asset(self.asset)
+        self.assertTrue(created)
+        self.assertEqual(Snapshot.objects.count(), 2)
+
+    def test_page_checks_and_shows_the_result(self):
+        response = self.client.post(self.url, follow=True)
+        self.assertContains(response, "Checked 8.8.8.8.")
+        self.assertContains(response, "CVE-2024-6387")
+        response = self.client.post(self.url, follow=True)
+        self.assertContains(response, "Already checked in the last hour.")
+
+    def test_page_refuses_an_unverified_asset(self):
+        Asset.objects.update(verified_at=None)
+        response = self.client.post(self.url, follow=True)
+        self.assertContains(response, "Verify that you control this asset first.")
+        self.assertNotContains(response, "Check now")
+        self.assertFalse(Snapshot.objects.exists())
+
+    def test_page_refuses_get_other_users_and_logged_out(self):
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.client.force_login(User.objects.create_user("other"))
+        self.assertEqual(self.client.post(self.url).status_code, 404)
+        self.client.logout()
+        response = self.client.post(self.url)
+        self.assertRedirects(response, f"{reverse('login')}?next={self.url}")
+        self.fetch.assert_not_called()
+
+    def test_asset_changed_during_the_check(self):
+        other = User.objects.create_user("other")
+        changes = (
+            {"verified_at": None},
+            {"verified_at": timezone.now() - timedelta(days=31)},
+            {"owner": other},
+            {"kind": Asset.Kind.DOMAIN},
+            {"value": "1.1.1.1"},
+        )
+        for change in changes:
+            with self.subTest(change):
+
+                def change_then_answer(ip):
+                    Asset.objects.update(**change)
+                    return self.answer
+
+                self.fetch.side_effect = change_then_answer
+                self.assert_refused()
+                self.asset.save()  # put the original values back
+
+    def test_database_problem_is_a_check_error(self):
+        for problem in (OperationalError("locked"), IntegrityError("gone")):
+            with self.subTest(problem):
+                with patch.object(Finding.objects, "bulk_create", side_effect=problem):
+                    with self.assertLogs("exposure.checks", "ERROR"):
+                        self.assert_refused()
+
+    def test_admin_cannot_change_what_was_verified(self):
+        admin = User.objects.create_superuser("admin")
+        self.client.force_login(admin)
+        response = self.client.post(
+            reverse("admin:exposure_asset_change", args=[self.asset.pk]),
+            {
+                "owner": admin.pk,
+                "kind": "domain",
+                "value": "1.1.1.1",
+                "label": "changed",
+                "verified_at_0": "2026-12-01",
+                "verified_at_1": "12:00:00",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.asset.refresh_from_db()
+        self.assertEqual(self.asset.label, "changed")
+        self.assertEqual(self.asset.verified_at.date(), date(2026, 12, 1))
+        self.assertEqual(self.asset.owner, self.user)
+        self.assertEqual(self.asset.kind, Asset.Kind.IP)
+        self.assertEqual(self.asset.value, "8.8.8.8")

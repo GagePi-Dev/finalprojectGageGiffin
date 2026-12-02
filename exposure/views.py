@@ -12,6 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from .checks import CheckError, check_asset
 from .forms import AssetEditForm, AssetForm
 from .models import Asset, generate_token
 from .verification import (
@@ -162,3 +163,19 @@ def ip_callback(request):
     if not updated:
         raise Http404
     return HttpResponse(f"Verified {asset.value}.\n", content_type="text/plain")
+
+
+@login_required
+@require_POST
+def asset_check(request, pk):
+    asset = get_own_asset(request, pk)
+    try:
+        snapshot, created = check_asset(asset)
+    except CheckError as error:
+        messages.error(request, str(error))
+    else:
+        if created:
+            messages.success(request, f"Checked {asset.value}.")
+        else:
+            messages.info(request, "Already checked in the last hour. Showing that result.")
+    return redirect("asset_detail", pk=asset.pk)

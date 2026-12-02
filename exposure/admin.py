@@ -13,6 +13,13 @@ class AssetAdmin(admin.ModelAdmin):
     list_filter = ("kind",)
     search_fields = ("value", "label", "owner__username")
 
+    def get_readonly_fields(self, request, obj=None):
+        # Verification and snapshots belong to this owner and address, so
+        # they can be chosen for a new asset but not changed later
+        if obj:
+            return ("owner", "kind", "value")
+        return ()
+
 
 @admin.register(Snapshot)
 class SnapshotAdmin(admin.ModelAdmin):

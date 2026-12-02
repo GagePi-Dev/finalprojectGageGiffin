@@ -10,7 +10,7 @@ from django.core.validators import DomainNameValidator
 from accounts.forms import BootstrapFormMixin
 
 from .models import Asset
-from .verification import TXT_PREFIX
+from .verification import TXT_PREFIX, is_public
 
 validate_domain = DomainNameValidator(accept_idna=False)
 
@@ -46,7 +46,7 @@ class AssetForm(BootstrapFormMixin, forms.ModelForm):
                 raise forms.ValidationError("This domain name is too long to verify.")
             self.instance.kind = Asset.Kind.DOMAIN
         else:
-            if ip.version != 4 or not ip.is_global or ip.is_multicast:
+            if ip.version != 4 or not is_public(ip):
                 raise forms.ValidationError("Enter a public IPv4 address.")
             self.instance.kind = Asset.Kind.IP
 

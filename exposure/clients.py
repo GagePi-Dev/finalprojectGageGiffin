@@ -54,6 +54,13 @@ def fetch_internetdb(ip):
         and is_list_of(data.get("vulns"), str)
     ):
         raise ClientError("The answer wasn't in the expected format.")
+    texts = data["cpes"] + data["vulns"]
+    if (
+        data.get("ip") != ip  # an answer about some other address
+        or not all(1 <= port <= 65535 for port in data["ports"])
+        or not all(text and text.isascii() for text in texts)
+    ):
+        raise ClientError("The answer had values that can't be right.")
     return {"ports": data["ports"], "cpes": data["cpes"], "vulns": data["vulns"]}
 
 
