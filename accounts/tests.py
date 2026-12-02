@@ -2,9 +2,13 @@
 # Gage Giffin
 # Final Project
 
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import Client, TestCase
 from django.urls import reverse
+from rest_framework.authtoken.models import Token
 
 User = get_user_model()
 
@@ -106,3 +110,62 @@ class CsrfTests(TestCase):
         for name in ["register", "login", "logout"]:
             response = client.post(reverse(name))
             self.assertEqual(response.status_code, 403)
+
+
+class TokenPageTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.client.force_login(self.user)
+        self.url = reverse("api_token")
+
+    def test_create_shows_the_token_once(self):
+        response = self.client.post(self.url)
+        key = Token.objects.get(user=self.user).key
+        self.assertContains(response, key)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertNotContains(self.client.get(self.url), key)
+
+    def test_replace_ends_the_old_token(self):
+        old = Token.objects.create(user=self.user).key
+        self.client.post(self.url)
+        self.assertNotEqual(Token.objects.get(user=self.user).key, old)
+
+    def test_replace_leaves_other_users_tokens(self):
+        other = User.objects.create_user("other")
+        key = Token.objects.create(user=other).key
+        self.client.post(self.url)
+        self.assertEqual(Token.objects.get(user=other).key, key)
+
+    def test_failed_replace_keeps_the_old_token(self):
+        old = Token.objects.create(user=self.user).key
+        with patch.object(Token.objects, "create", side_effect=IntegrityError):
+            with self.assertRaises(IntegrityError):
+                self.client.post(self.url)
+        self.assertEqual(Token.objects.get(user=self.user).key, old)
+
+    def test_opening_the_page_changes_nothing(self):
+        self.client.get(self.url)
+        self.assertFalse(Token.objects.exists())
+
+    def test_delete_removes_only_your_token(self):
+        other = User.objects.create_user("other")
+        Token.objects.create(user=other)
+        Token.objects.create(user=self.user)
+        self.client.post(reverse("api_token_delete"))
+        self.assertEqual(Token.objects.get().user, other)
+
+    def test_delete_refuses_get(self):
+        response = self.client.get(reverse("api_token_delete"))
+        self.assertEqual(response.status_code, 405)
+
+    def test_pages_require_login_and_csrf(self):
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.user)
+        for name in ("api_token", "api_token_delete"):
+            self.assertEqual(browser.post(reverse(name)).status_code, 403)
+        self.client.logout()
+        for name in ("api_token", "api_token_delete"):
+            url = reverse(name)
+            response = self.client.post(url)
+            self.assertRedirects(response, f"{reverse('login')}?next={url}")
+        self.assertFalse(Token.objects.exists())

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}API Token | Attack Surface Monitor{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-3">API Token</h1>
+<p>Programs use this token to see, add, edit, check and delete your assets through the <a href="{% url 'api_docs' %}">API</a>. Keep it private, like a password.</p>
+{% if key %}
+    <div class="alert alert-success">
+        <p>Copy your token now. It won't be shown again.</p>
+        <code>{{ key }}</code>
+    </div>
+{% endif %}
+{% if has_token %}
+    <p>You have a token. Replacing it stops the old one from working.</p>
+{% else %}
+    <p>You don't have a token yet.</p>
+{% endif %}
+<form method="post" action="{% url 'api_token' %}" class="d-inline">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary">{% if has_token %}Replace token{% else %}Create token{% endif %}</button>
+</form>
+{% if has_token %}
+    <form method="post" action="{% url 'api_token_delete' %}" class="d-inline">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-danger">Delete token</button>
+    </form>
+{% endif %}
+{% endblock %}

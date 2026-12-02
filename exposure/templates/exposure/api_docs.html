@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}API | Attack Surface Monitor{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-3">Using the API</h1>
+<p>The API answers in JSON and shows only your own assets. Every request needs your token. <a href="{% url 'api_token' %}">Get your API token</a>.</p>
+<p>On a public site, only use the API over HTTPS. Over plain HTTP, others on the network could read your token.</p>
+<pre class="bg-white p-3"><code>curl -H "Authorization: Token YOUR_TOKEN" {{ request.scheme }}://{{ request.get_host }}/api/assets/</code></pre>
+<p>A sample answer:</p>
+<pre class="bg-white p-3"><code>[{"id": 1, "kind": "domain", "value": "example.com", "label": "", "notes": "",
+  "verified": true, "last_check": "2026-12-02T20:00:00Z",
+  "rating": "Low", "reason": "Open ports or software, no CVEs reported"}]</code></pre>
+
+<h2 class="h5 mt-4">Endpoints</h2>
+<div class="table-responsive">
+    <table class="table bg-white">
+        <thead><tr><th>Method</th><th>Address</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td>GET</td><td><code>/api/assets/</code></td><td>Lists your assets</td></tr>
+            <tr><td>POST</td><td><code>/api/assets/</code></td><td>Adds an asset. Send <code>value</code>, and <code>label</code> or <code>notes</code> if you like. All values must be text</td></tr>
+            <tr><td>GET</td><td><code>/api/assets/&lt;id&gt;/</code></td><td>Shows an asset and its latest findings</td></tr>
+            <tr><td>PUT</td><td><code>/api/assets/&lt;id&gt;/</code></td><td>Replaces the label and notes. Nothing else can be changed</td></tr>
+            <tr><td>DELETE</td><td><code>/api/assets/&lt;id&gt;/</code></td><td>Deletes an asset and its checks</td></tr>
+            <tr><td>GET</td><td><code>/api/assets/&lt;id&gt;/snapshots/</code></td><td>Lists past checks</td></tr>
+            <tr><td>GET</td><td><code>/api/assets/&lt;id&gt;/changes/</code></td><td>Shows what changed. <code>?days=7</code> sets how far back (1 to 365)</td></tr>
+            <tr><td>POST</td><td><code>/api/assets/&lt;id&gt;/check/</code></td><td>Checks a verified asset now. A check under an hour old is reused</td></tr>
+            <tr><td>GET</td><td><code>/api/findings/</code></td><td>Lists findings from your latest checks. <code>?kev=true</code> shows only exploited CVEs</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h5 mt-4">Examples</h2>
+<pre class="bg-white p-3"><code># Add an asset
+curl -H "Authorization: Token YOUR_TOKEN" -d value=example.com {{ request.scheme }}://{{ request.get_host }}/api/assets/
+
+# Check it now
+curl -X POST -H "Authorization: Token YOUR_TOKEN" {{ request.scheme }}://{{ request.get_host }}/api/assets/1/check/
+
+# What changed in the last week
+curl -H "Authorization: Token YOUR_TOKEN" "{{ request.scheme }}://{{ request.get_host }}/api/assets/1/changes/?days=7"</code></pre>
+
+<h2 class="h5 mt-4">Errors</h2>
+<ul>
+    <li><strong>400</strong>: something in the request is wrong, or the check was refused. The answer usually says why.</li>
+    <li><strong>401</strong>: the token is missing or wrong.</li>
+    <li><strong>404</strong>: there is no such asset, or it isn't yours.</li>
+    <li>A request that is too large, or an address that doesn't exist, gets a plain HTML error page.</li>
+</ul>
+{% endblock %}

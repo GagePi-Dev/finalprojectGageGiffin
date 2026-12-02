@@ -27,7 +27,13 @@
                         <li class="nav-item">
                             <a class="nav-link" href="{% url 'asset_list' %}">My Assets</a>
                         </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'api_token' %}">API Token</a>
+                        </li>
                     {% endif %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="{% url 'api_docs' %}">API</a>
+                    </li>
                 </ul>
                 <ul class="navbar-nav align-items-lg-center">
                     {% if user.is_authenticated %}

@@ -240,3 +240,7 @@ def asset_check(request, pk):
         else:
             messages.info(request, "Already checked in the last hour. Showing that result.")
     return redirect("asset_detail", pk=asset.pk)
+
+
+def api_docs(request):
+    return render(request, "exposure/api_docs.html")

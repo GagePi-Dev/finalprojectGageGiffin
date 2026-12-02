@@ -19,7 +19,9 @@ from django.db import IntegrityError, OperationalError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
 
+from . import api_urls
 from .changes import (
     changes_since,
     compare,
@@ -1230,3 +1232,268 @@ class PortTests(TestCase):
         self.assertContains(response, "Open port 23 (Telnet)")
         self.assertContains(response, "<td>SSH</td>", html=True)
         self.assertContains(response, "Usual service")
+
+
+class ApiTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.other = User.objects.create_user("other")
+        self.token = Token.objects.create(user=self.user).key
+        self.client = Client(headers={"authorization": f"Token {self.token}"})
+        self.asset = self.add_asset(self.user, "8.8.8.8")
+        self.theirs = self.add_asset(self.other, "9.9.9.9")
+
+    def add_asset(self, owner, value):
+        return Asset.objects.create(
+            owner=owner, kind=Asset.Kind.IP, value=value, verified_at=timezone.now()
+        )
+
+    def add_check(self, asset, days_ago, *findings):
+        snapshot = Snapshot.objects.create(asset=asset)
+        for kind, value in findings:
+            snapshot.findings.create(ip=asset.value, kind=kind, value=value)
+        Snapshot.objects.filter(pk=snapshot.pk).update(
+            taken_at=timezone.now() - timedelta(days=days_ago)
+        )
+        return snapshot
+
+    def url(self, name, asset=None):
+        return reverse(name, args=[asset.pk] if asset else [])
+
+    def put(self, asset, data):
+        return self.client.put(
+            self.url("api_asset_detail", asset), data, content_type="application/json"
+        )
+
+    def test_every_endpoint_needs_a_token(self):
+        for client in (Client(), Client(headers={"authorization": "Token wrong"})):
+            for name in ("api_asset_list", "api_findings"):
+                self.assertEqual(client.get(self.url(name)).status_code, 401)
+            for name in ("api_asset_detail", "api_snapshots", "api_changes"):
+                url = self.url(name, self.asset)
+                self.assertEqual(client.get(url).status_code, 401)
+            url = self.url("api_check", self.asset)
+            self.assertEqual(client.post(url).status_code, 401)
+
+    def test_website_login_is_not_accepted(self):
+        browser = Client()
+        browser.force_login(self.user)
+        self.assertEqual(browser.get(self.url("api_asset_list")).status_code, 401)
+
+    def test_deleted_token_stops_working(self):
+        Token.objects.all().delete()
+        self.assertEqual(self.client.get(self.url("api_asset_list")).status_code, 401)
+
+    def test_other_users_assets_are_404(self):
+        detail = self.url("api_asset_detail", self.theirs)
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertEqual(self.put(self.theirs, {"label": "x"}).status_code, 404)
+        self.assertEqual(self.client.delete(detail).status_code, 404)
+        for name in ("api_snapshots", "api_changes"):
+            response = self.client.get(self.url(name, self.theirs))
+            self.assertEqual(response.status_code, 404)
+        response = self.client.post(self.url("api_check", self.theirs))
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(Asset.objects.filter(pk=self.theirs.pk).exists())
+
+    def test_lists_hold_only_your_own(self):
+        self.add_check(self.asset, 1, ("port", "22"))
+        self.add_check(self.theirs, 1, ("port", "23"))
+        assets = self.client.get(self.url("api_asset_list")).json()
+        self.assertEqual([asset["value"] for asset in assets], ["8.8.8.8"])
+        findings = self.client.get(self.url("api_findings")).json()
+        self.assertEqual([finding["value"] for finding in findings], ["22"])
+
+    def test_list_shows_the_rating(self):
+        self.add_check(self.asset, 1, ("port", "23"))
+        asset = self.client.get(self.url("api_asset_list")).json()[0]
+        self.assertEqual(asset["rating"], "Medium")
+        self.assertEqual(asset["reason"], "Risky ports open: 23 (Telnet)")
+        self.assertTrue(asset["verified"])
+        self.assertNotIn("verify_token", asset)
+
+    def test_create_uses_the_form_rules(self):
+        url = self.url("api_asset_list")
+        response = self.client.post(url, {"value": "Example.com"})
+        self.assertEqual(response.status_code, 201)
+        asset = Asset.objects.get(value="example.com")
+        self.assertEqual((asset.owner, asset.is_verified), (self.user, False))
+        for value in ("10.0.0.1", "example.com", ""):
+            with self.subTest(value):
+                response = self.client.post(url, {"value": value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("value", response.json()["errors"])
+
+    def test_create_cannot_set_owner_or_verification(self):
+        self.client.post(
+            self.url("api_asset_list"),
+            {
+                "value": "example.com",
+                "owner": self.other.pk,
+                "verified_at": "2026-12-02",
+                "kind": "ip",
+            },
+        )
+        asset = Asset.objects.get(value="example.com")
+        self.assertEqual((asset.owner, asset.kind), (self.user, "domain"))
+        self.assertFalse(asset.is_verified)
+
+    def test_body_that_is_not_an_object_is_400(self):
+        for method in (self.client.post, self.client.put):
+            name = "api_asset_list" if method == self.client.post else "api_asset_detail"
+            url = self.url(name, None if method == self.client.post else self.asset)
+            response = method(url, "[1]", content_type="application/json")
+            self.assertEqual(response.status_code, 400)
+
+    def test_values_must_be_text(self):
+        for value in (5, True, None, ["x"], {"a": "b"}):
+            with self.subTest(value):
+                data = {"value": "example.com", "label": value}
+                response = self.client.post(
+                    self.url("api_asset_list"), data, content_type="application/json"
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(self.put(self.asset, data).status_code, 400)
+        self.assertFalse(Asset.objects.filter(value="example.com").exists())
+
+    def test_deeply_nested_json_is_400(self):
+        body = '{"label": ' + "[" * 20000 + "]" * 20000 + "}"
+        for method, url in (
+            (self.client.post, self.url("api_asset_list")),
+            (self.client.put, self.url("api_asset_detail", self.asset)),
+        ):
+            response = method(url, body, content_type="application/json")
+            self.assertEqual(response.status_code, 400)
+
+    def test_broken_unicode_is_400(self):
+        for field in ("label", "notes"):
+            # json.dumps writes the bad character as an escape
+            body = json.dumps({"value": "example.com", field: "\ud800"})
+            with self.subTest(field):
+                response = self.client.post(
+                    self.url("api_asset_list"), body, content_type="application/json"
+                )
+                self.assertIn(field, response.json()["errors"])
+                response = self.put(self.asset, body)
+                self.assertIn(field, response.json()["errors"])
+
+    def test_domain_ending_in_two_dots_is_400(self):
+        response = self.client.post(
+            self.url("api_asset_list"), {"value": "example.org.."}
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_detail_shows_findings_and_services(self):
+        self.add_check(self.asset, 1, ("port", "443"), ("port", "22"))
+        data = self.client.get(self.url("api_asset_detail", self.asset)).json()
+        found = [(f["value"], f["service"]) for f in data["findings"]]
+        self.assertEqual(found, [("22", "SSH"), ("443", "HTTPS")])
+
+    def test_put_changes_only_label_and_notes(self):
+        response = self.put(
+            self.asset,
+            {
+                "label": "web",
+                "notes": "n",
+                "value": "1.1.1.1",
+                "kind": "domain",
+                "owner": str(self.other.pk),
+                "verified_at": "",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["label"], "web")
+        self.asset.refresh_from_db()
+        self.assertEqual((self.asset.label, self.asset.notes), ("web", "n"))
+        self.assertEqual((self.asset.value, self.asset.kind), ("8.8.8.8", "ip"))
+        self.assertEqual(self.asset.owner, self.user)
+        self.assertTrue(self.asset.is_verified)
+
+    def test_delete(self):
+        response = self.client.delete(self.url("api_asset_detail", self.asset))
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Asset.objects.filter(pk=self.asset.pk).exists())
+
+    def test_snapshots(self):
+        self.add_check(self.asset, 2)
+        newest = self.add_check(self.asset, 1)
+        data = self.client.get(self.url("api_snapshots", self.asset)).json()
+        self.assertEqual(len(data), 2)
+        self.assertEqual(data[0]["id"], newest.pk)
+
+    def test_changes(self):
+        url = self.url("api_changes", self.asset)
+        self.assertFalse(self.client.get(url).json()["compared"])
+        self.add_check(self.asset, 8, ("port", "80"))
+        self.add_check(self.asset, 1, ("port", "22"))
+        data = self.client.get(url).json()
+        self.assertTrue(data["compared"])
+        self.assertEqual([f["value"] for f in data["new"]], ["22"])
+        self.assertEqual([f["value"] for f in data["gone"]], ["80"])
+
+    def test_changes_uses_days(self):
+        self.add_check(self.asset, 20, ("port", "80"))
+        self.add_check(self.asset, 8, ("port", "80"), ("port", "443"))
+        self.add_check(self.asset, 1, ("port", "443"))
+        url = self.url("api_changes", self.asset)
+        week = self.client.get(url, {"days": 7}).json()
+        month = self.client.get(url, {"days": 30}).json()
+        self.assertEqual([f["value"] for f in week["new"]], [])
+        self.assertEqual([f["value"] for f in month["new"]], ["443"])
+
+    def test_bad_days_is_400(self):
+        for days in ("0", "-1", "366", "week", "", "1.5"):
+            with self.subTest(days):
+                response = self.client.get(
+                    self.url("api_changes", self.asset), {"days": days}
+                )
+                self.assertEqual(response.status_code, 400)
+
+    def test_check_saves_a_snapshot(self):
+        answer = {"ports": [22], "cpes": [], "vulns": []}
+        url = self.url("api_check", self.asset)
+        with patch("exposure.checks.fetch_internetdb", return_value=answer):
+            response = self.client.post(url)
+            again = self.client.post(url)
+        self.assertTrue(response.json()["created"])
+        self.assertEqual(response.json()["rating"], "Low")
+        self.assertFalse(again.json()["created"])
+        self.assertEqual(self.asset.snapshots.count(), 1)
+
+    def test_check_refuses_an_unverified_asset(self):
+        Asset.objects.update(verified_at=None)
+        with patch("exposure.checks.fetch_internetdb") as fetch:
+            response = self.client.post(self.url("api_check", self.asset))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Verify", response.json()["error"])
+        fetch.assert_not_called()
+
+    def test_check_refuses_get(self):
+        response = self.client.get(self.url("api_check", self.asset))
+        self.assertEqual(response.status_code, 405)
+
+    def test_findings_can_show_only_exploited_cves(self):
+        CVE.objects.create(cve_id="CVE-2026-1", in_kev=True, name="Example Bug")
+        self.add_check(
+            self.asset, 1, ("port", "22"), ("cve", "CVE-2026-1"), ("cve", "CVE-2026-2")
+        )
+        url = self.url("api_findings")
+        self.assertEqual(len(self.client.get(url).json()), 3)
+        found = self.client.get(url, {"kev": "true"}).json()
+        self.assertEqual([f["value"] for f in found], ["CVE-2026-1"])
+        self.assertEqual(found[0]["kev_name"], "Example Bug")
+        self.assertEqual(found[0]["asset"], "8.8.8.8")
+
+    def test_findings_use_only_the_latest_check(self):
+        self.add_check(self.asset, 2, ("port", "80"))
+        self.add_check(self.asset, 1, ("port", "22"))
+        found = self.client.get(self.url("api_findings")).json()
+        self.assertEqual([f["value"] for f in found], ["22"])
+
+    def test_docs_list_every_endpoint_without_login(self):
+        response = Client().get(reverse("api_docs"))
+        for pattern in api_urls.urlpatterns:
+            address = str(pattern.pattern).replace("<int:pk>", "&lt;id&gt;")
+            if address != "docs/":
+                self.assertContains(response, f"/api/{address}<")
+        self.assertNotContains(response, self.token)

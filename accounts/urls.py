@@ -17,5 +17,7 @@ urlpatterns = [
         ),
         name="login",
     ),
+    path("token/", views.api_token, name="api_token"),
+    path("token/delete/", views.api_token_delete, name="api_token_delete"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
 ]

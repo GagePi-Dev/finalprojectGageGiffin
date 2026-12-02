@@ -15,7 +15,24 @@ from .verification import TXT_PREFIX, is_public
 validate_domain = DomainNameValidator(accept_idna=False)
 
 
-class AssetForm(BootstrapFormMixin, forms.ModelForm):
+class TextCheckMixin:
+    """Refuses broken Unicode, which the database can't store."""
+
+    def check_text(self, value):
+        try:
+            value.encode()
+        except UnicodeEncodeError as error:
+            raise forms.ValidationError("This text has invalid characters.") from error
+        return value
+
+    def clean_label(self):
+        return self.check_text(self.cleaned_data["label"])
+
+    def clean_notes(self):
+        return self.check_text(self.cleaned_data["notes"])
+
+
+class AssetForm(TextCheckMixin, BootstrapFormMixin, forms.ModelForm):
     """Adds an asset. The kind is worked out from the address."""
 
     class Meta:
@@ -39,7 +56,7 @@ class AssetForm(BootstrapFormMixin, forms.ModelForm):
             validate_domain(value)
             # A real domain's last part never starts with a digit (127.0.0.0x1 means 127.0.0.1)
             last_part = value.split(".")[-1]
-            if last_part[0].isdigit():
+            if not last_part or last_part[0].isdigit():
                 raise forms.ValidationError("Enter a valid domain name.")
             # Leave room for the TXT record's name (253 is the DNS limit)
             if len(f"{TXT_PREFIX}.{value}") > 253:
@@ -56,7 +73,7 @@ class AssetForm(BootstrapFormMixin, forms.ModelForm):
         return value
 
 
-class AssetEditForm(BootstrapFormMixin, forms.ModelForm):
+class AssetEditForm(TextCheckMixin, BootstrapFormMixin, forms.ModelForm):
     """Edits an asset. The address can't be changed, only the label and notes."""
 
     class Meta:
