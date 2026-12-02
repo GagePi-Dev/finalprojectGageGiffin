@@ -1497,3 +1497,103 @@ class ApiTests(TestCase):
             if address != "docs/":
                 self.assertContains(response, f"/api/{address}<")
         self.assertNotContains(response, self.token)
+
+
+class SampleDataTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        CVE.objects.create(cve_id="CVE-2021-41773", in_kev=True)
+
+    def run_command(self, *args):
+        call_command("add_sample_data", *args, stdout=StringIO())
+
+    def sample(self):
+        return Asset.objects.get(owner=self.user, value="203.0.113.10")
+
+    def test_sample_is_labelled_and_critical(self):
+        self.run_command("gage")
+        asset = self.sample()
+        self.assertIn("SAMPLE DATA", asset.label)
+        self.assertIn("Made-up", asset.notes)
+        self.assertFalse(asset.is_verified)
+        rating, reason = rate(asset.snapshots.first())
+        self.assertEqual(rating, "Critical")
+        self.assertEqual(reason, "Actively exploited: CVE-2021-41773")
+
+    def test_changes_over_a_week(self):
+        self.run_command("gage")
+        week_ago = timezone.now() - timedelta(days=7)
+        changes = changes_since(self.sample(), week_ago)
+        self.assertLess(changes["older"].taken_at, week_ago)
+        self.assertGreater(changes["newer"].taken_at, week_ago)
+        self.assertEqual(
+            {value for ip, kind, value in changes["new"]},
+            {
+                "443",
+                "3389",
+                "cpe:/a:apache:http_server:2.4.49",
+                "CVE-2021-44790",
+                "CVE-2021-41773",
+            },
+        )
+        self.assertEqual([value for ip, kind, value in changes["gone"]], ["22"])
+
+    def test_check_now_refuses_the_sample(self):
+        self.run_command("gage")
+        with patch("exposure.checks.fetch_internetdb") as fetch:
+            for verified_at in (None, timezone.now()):  # even if an admin verifies it
+                Asset.objects.update(verified_at=verified_at)
+                Snapshot.objects.update(taken_at=timezone.now() - timedelta(days=1))
+                with self.assertRaises(CheckError):
+                    check_asset(self.sample())
+        fetch.assert_not_called()
+
+    def test_running_twice_replaces_the_sample(self):
+        self.run_command("gage")
+        self.run_command("gage")
+        self.assertEqual(self.sample().snapshots.count(), 2)
+        self.assertEqual(Asset.objects.count(), 1)
+
+    def test_remove_deletes_only_the_sample(self):
+        other = User.objects.create_user("other")
+        self.run_command("gage")
+        self.run_command("other")
+        Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8")
+        self.run_command("gage", "--remove")
+        left = set(Asset.objects.values_list("owner__username", "value"))
+        self.assertEqual(left, {("gage", "8.8.8.8"), ("other", "203.0.113.10")})
+        self.assertEqual(other.assets.get().snapshots.count(), 2)
+
+    def test_running_it_leaves_other_assets_alone(self):
+        asset = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8"
+        )
+        Snapshot.objects.create(asset=asset)
+        self.run_command("gage")
+        self.assertEqual(asset.snapshots.count(), 1)
+
+    def test_same_address_without_the_label_is_left_alone(self):
+        Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.IP, value="203.0.113.10", label="mine"
+        )
+        for args in (("gage",), ("gage", "--remove")):
+            with self.assertRaises(CommandError):
+                self.run_command(*args)
+        self.assertEqual(self.sample().label, "mine")
+
+    def test_problems_change_nothing(self):
+        for args in (("nobody",), ("gage", "--remove")):
+            with self.assertRaises(CommandError):
+                self.run_command(*args)
+        CVE.objects.update(in_kev=False)
+        with self.assertRaises(CommandError):
+            self.run_command("gage")
+        self.assertFalse(Asset.objects.exists())
+        self.assertFalse(CVE.objects.filter(in_kev=True).exists())
+
+    def test_failed_replace_keeps_the_old_sample(self):
+        self.run_command("gage")
+        with patch.object(Finding.objects, "create", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.run_command("gage")
+        self.assertEqual(self.sample().snapshots.first().findings.count(), 6)
