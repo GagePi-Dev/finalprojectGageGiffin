@@ -21,7 +21,7 @@
                         <td>{{ asset.get_kind_display }}</td>
                         <td>{{ asset.label }}</td>
                         <td>{% include "exposure/partials/verified_badge.html" %}</td>
-                        <td>{% include "exposure/partials/rating_badge.html" %}</td>
+                        <td>{% include "exposure/partials/rating_badge.html" %}<br><small>{{ row.reason }}</small></td>
                         <td>{{ row.latest.taken_at|default:"Never" }}</td>
                         <td>{% if row.changes is None %}Nothing to compare{% else %}{{ row.change_count }}{% endif %}</td>
                     </tr>

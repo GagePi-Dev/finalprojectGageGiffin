@@ -64,7 +64,7 @@ def asset_context(asset):
         "changes": latest_changes(asset),
         "history": asset.snapshots.annotate(total=Count("findings"))[:HISTORY_LENGTH],
     }
-    context["rating"] = rate(context["latest"])
+    context["rating"], context["reason"] = rate(context["latest"])
     if context["changes"]:
         context["new"] = display_findings(context["changes"]["new"])
         context["gone"] = display_findings(context["changes"]["gone"])
@@ -86,11 +86,13 @@ def asset_list(request):
     for asset in Asset.objects.filter(owner=request.user):
         latest = asset.snapshots.first()
         changes = latest_changes(asset)
+        rating, reason = rate(latest)
         rows.append(
             {
                 "asset": asset,
                 "latest": latest,
-                "rating": rate(latest),
+                "rating": rating,
+                "reason": reason,
                 "changes": changes,
                 "change_count": len(changes["new"] + changes["gone"]) if changes else 0,
             }

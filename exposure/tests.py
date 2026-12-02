@@ -32,7 +32,7 @@ from .checks import MAX_ADDRESSES, REUSE_FOR, CheckError, check_asset
 from .clients import ClientError, fetch_internetdb, fetch_kev
 from .forms import AssetEditForm, AssetForm
 from .models import CVE, Asset, Finding, Snapshot
-from .ports import service_name
+from .ports import RISKY_PORTS, SERVICES, is_risky, service_name
 from .ratings import rate
 from .verification import (
     MAX_NAMESERVERS,
@@ -1065,10 +1065,14 @@ class RatingTests(TestCase):
 
     def rating(self, *findings):
         asset = self.add_asset("8.8.8.8", *findings)
-        return rate(asset.snapshots.first())
+        return rate(asset.snapshots.first())[0]
+
+    def reason(self, *findings):
+        asset = self.add_asset("8.8.8.8", *findings)
+        return rate(asset.snapshots.first())[1]
 
     def test_not_checked(self):
-        self.assertEqual(rate(None), "Not checked")
+        self.assertEqual(rate(None), ("Not checked", "No check yet"))
 
     def test_none_seen(self):
         self.assertEqual(self.rating(), "None seen")
@@ -1095,6 +1099,7 @@ class RatingTests(TestCase):
         self.add_asset("1.1.1.4", ("port", "80"))
         self.add_asset("1.1.1.3", ("port", "80"))
         self.add_asset("8.8.4.4", ("cve", "CVE-2026-2"))
+        self.add_asset("1.0.0.1", ("port", "23"))
         self.add_asset("9.9.9.9", ("cve", "CVE-2026-1"))
         response = self.client.get(reverse("asset_list"))
         shown = [(row["asset"].value, row["rating"]) for row in response.context["rows"]]
@@ -1103,6 +1108,7 @@ class RatingTests(TestCase):
             [
                 ("9.9.9.9", "Critical"),
                 ("8.8.4.4", "High"),
+                ("1.0.0.1", "Medium"),
                 ("1.1.1.3", "Low"),
                 ("1.1.1.4", "Low"),
                 ("1.1.1.2", "None seen"),
@@ -1135,6 +1141,51 @@ class RatingTests(TestCase):
         asset = self.add_asset("8.8.8.8", ("cve", "CVE-2026-1"))
         response = self.client.get(reverse("asset_detail", args=[asset.pk]))
         self.assertContains(response, "Critical")
+        self.assertContains(response, "Actively exploited: CVE-2026-1")
+
+    def test_risky_port_is_medium(self):
+        self.assertEqual(self.rating(("port", "443"), ("port", "3389")), "Medium")
+
+    def test_cve_beats_a_risky_port(self):
+        self.assertEqual(self.rating(("port", "23"), ("cve", "CVE-2026-2")), "High")
+
+    def test_software_named_like_a_risky_port_is_low(self):
+        self.assertEqual(self.rating(("software", "3389")), "Low")
+
+    def test_critical_reason_lists_three_cves(self):
+        found = [("cve", "CVE-2026-1")]
+        for number in (3, 4, 5, 6):
+            CVE.objects.create(cve_id=f"CVE-2026-{number}", in_kev=True)
+            found.append(("cve", f"CVE-2026-{number}"))
+        self.assertEqual(
+            self.reason(*found),
+            "Actively exploited: CVE-2026-1, CVE-2026-3, CVE-2026-4 and 2 more",
+        )
+
+    def test_high_reason_counts_each_cve_once(self):
+        asset = self.add_asset("8.8.8.8", ("cve", "CVE-2026-2"))
+        snapshot = asset.snapshots.first()
+        snapshot.findings.create(ip="8.8.4.4", kind="cve", value="CVE-2026-2")
+        self.assertEqual(
+            rate(snapshot)[1], "CVEs reported: 1, none known to be exploited"
+        )
+
+    def test_medium_reason_names_ports_in_number_order(self):
+        self.assertEqual(
+            self.reason(("port", "1433"), ("port", "389"), ("port", "80")),
+            "Risky ports open: 389 (LDAP), 1433 (Microsoft SQL Server)",
+        )
+
+    def test_low_and_none_seen_reasons(self):
+        low = self.reason(("port", "80"))
+        self.assertEqual(low, "Open ports or software, no CVEs reported")
+        asset = self.add_asset("8.8.4.4")
+        self.assertEqual(rate(asset.snapshots.first())[1], "Nothing is known")
+
+    def test_overview_shows_the_reason(self):
+        self.add_asset("8.8.8.8", ("port", "23"))
+        response = self.client.get(reverse("asset_list"))
+        self.assertContains(response, "Risky ports open: 23 (Telnet)")
 
 
 class PortTests(TestCase):
@@ -1146,6 +1197,15 @@ class PortTests(TestCase):
         for value in ("41234", "http", "", "-22"):
             with self.subTest(value):
                 self.assertEqual(service_name(value), "")
+
+    def test_risky_ports(self):
+        for value in ("23", "445", "3389", "6379"):
+            self.assertTrue(is_risky(value))
+        for value in ("22", "21", "443", "41234", "http", ""):
+            self.assertFalse(is_risky(value))
+
+    def test_every_risky_port_has_a_name(self):
+        self.assertEqual(RISKY_PORTS - set(SERVICES), set())
 
     def test_page_names_ports_only(self):
         user = User.objects.create_user("gage")

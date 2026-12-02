@@ -18,7 +18,7 @@
             <dt class="col-sm-3">Ownership</dt>
             <dd class="col-sm-9">{% include "exposure/partials/verified_badge.html" %}</dd>
             <dt class="col-sm-3">Risk rating</dt>
-            <dd class="col-sm-9">{% include "exposure/partials/rating_badge.html" %}</dd>
+            <dd class="col-sm-9">{% include "exposure/partials/rating_badge.html" %} {{ reason }}</dd>
             <dt class="col-sm-3">Label</dt>
             <dd class="col-sm-9">{{ asset.label|default:"None" }}</dd>
             <dt class="col-sm-3">Notes</dt>

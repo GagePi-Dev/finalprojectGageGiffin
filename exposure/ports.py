@@ -63,9 +63,23 @@ SERVICES = {
     32400: "Plex",
 }
 
+# Services that usually shouldn't be open to the whole internet
+RISKY_PORTS = {
+    23, 3389, 5900, 5985,  # remote access
+    139, 445, 873, 2049,  # file sharing
+    161, 389,  # network services
+    1433, 1521, 3306, 5432, 6379, 9200, 27017,  # databases
+    2375, 8006,  # admin
+}
+
 
 def service_name(value):
     """Return the service that usually uses a port, or "" if unknown."""
     if not value.isdecimal():
         return ""
     return SERVICES.get(int(value), "")
+
+
+def is_risky(value):
+    """Return True if a port usually shouldn't be open to the internet."""
+    return value.isdecimal() and int(value) in RISKY_PORTS
