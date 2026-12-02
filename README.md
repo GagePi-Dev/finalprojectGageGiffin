@@ -4,6 +4,118 @@
 
 Attack Surface Monitor is a Django web app that shows what the public internet can see about servers you own: open ports, detected software, known CVEs, and which of those CVEs attackers are actively exploiting. The app is passive: it never scans anything itself and only reads data that public sources have already collected.
 
+It is for people who run their own servers, such as homelabs, small businesses and students with a VPS. They can expose a service by accident without knowing it.
+
+## Features
+
+- **Accounts:** register, log in and log out. Every asset is visible only to its owner.
+- **Assets:** add a public IPv4 address or a domain, with a label and notes.
+- **Proof of control:** an asset must be verified before it can be checked. A domain uses a DNS TXT record. An IP uses a one-time command run from that address and stays verified for 30 days.
+- **Check now:** looks the asset up in public data and saves a snapshot. A check under an hour old is reused.
+- **Change detection:** shows what is new or gone between the last two checks.
+- **Risk ratings:** Critical, High, Medium, Low, None seen or Not checked, each with a reason. Common ports show their usual service name.
+- **Actively exploited CVEs:** a CVE on CISA's KEV list is highlighted with its due date.
+- **REST API and MCP server:** the same data for scripts and for Claude Code, with a token for each user.
+- **Public demo:** made-up data that anyone can view and nobody can change.
+
+## Data Sources and Design
+
+| Source | What it gives | How it is used |
+|---|---|---|
+| [Shodan InternetDB](https://internetdb.shodan.io) | Open ports, software and CVEs for an IP | Asked when you press **Check now**. No key needed. |
+| [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | CVEs known to be exploited | Loaded by `python manage.py update_kev` |
+
+Shodan works out CVEs from software versions, so a reported CVE may already be patched. If the same CVE ID is in the KEV list, the app calls it actively exploited. A domain is looked up in DNS first, and each of its IPv4 addresses (up to 10) is checked.
+
+| Model | What it holds |
+|---|---|
+| `Asset` | An IP or domain, its owner, and its verification |
+| `Snapshot` | One check of an asset at one moment |
+| `Finding` | One port, software name or CVE seen in a snapshot |
+| `CVE` | What the KEV list says about a CVE |
+
+Users and API tokens use Django's and Django REST Framework's own tables. The database is SQLite.
+
+| Rating | Rule (the worst one that applies) |
+|---|---|
+| Critical | A CVE is on the KEV list |
+| High | Any CVE is reported |
+| Medium | A risky port is open, such as 23 (Telnet) or 3389 (RDP) |
+| Low | Only other ports or software |
+| None seen | Nothing is known, which doesn't mean safe |
+| Not checked | No check yet |
+
+## Project Structure
+
+```text
+attacksurface/   settings and main URLs
+accounts/        register, login, API token page
+exposure/        models, forms, pages, checks, ratings, REST API, demo
+mcp_server/      the MCP server
+templates/       base page, login page, shared parts
+manage.py
+requirements.txt
+.env.example
+```
+
+| Page | Address | Who |
+|---|---|---|
+| Home | `/` | Everyone |
+| Demo | `/demo/`, `/demo/asset/` | Everyone, after pressing **View demo** |
+| API help | `/api/docs/` | Everyone |
+| Register, Login | `/accounts/register/`, `/accounts/login/` | Everyone |
+| My Assets | `/assets/` | Logged in |
+| Add, view, edit, delete, verify and check an asset | `/assets/...` | The asset's owner |
+| API Token | `/accounts/token/` | Logged in |
+| Admin | `/admin/` | Staff |
+
+## Requirements
+
+- Python 3.13
+- The packages in `requirements.txt` (main ones: Django 6.1.2, djangorestframework 3.18.3, httpx 0.29.0, dnspython 2.9.2, mcp 1.30.0, python-dotenv 1.2.4)
+- Internet access for **Check now** and `update_kev`
+
+## Installation
+
+1. Clone the project and open its folder:
+   ```bash
+   git clone https://github.com/GagePi-Dev/finalprojectGageGiffin.git
+   cd finalprojectGageGiffin
+   ```
+2. Make a virtual environment and install the packages:
+   ```bash
+   python3.13 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+3. Copy the settings file:
+   ```bash
+   cp .env.example .env
+   ```
+   Put a long random value in `DJANGO_SECRET_KEY`. This makes one: `.venv/bin/python -c "import secrets; print(secrets.token_urlsafe(50))"`. For local use, also set `DJANGO_DEBUG=True`.
+4. Create the database, load the KEV list and make an admin account:
+   ```bash
+   .venv/bin/python manage.py migrate
+   .venv/bin/python manage.py update_kev
+   .venv/bin/python manage.py createsuperuser
+   ```
+5. Start the app and open http://127.0.0.1:8000/:
+   ```bash
+   .venv/bin/python manage.py runserver
+   ```
+
+Run `update_kev` again now and then to refresh the list. To run the tests: `.venv/bin/python manage.py test`.
+
+| Setting in `.env` | What it is |
+|---|---|
+| `DJANGO_SECRET_KEY` | Required. The app won't start without it. |
+| `DJANGO_DEBUG` | `True` only for local use. Anything else means off. |
+| `DJANGO_ALLOWED_HOSTS` | Host names the app answers to, separated by commas |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Full `https://` addresses to trust, separated by commas |
+| `ATTACKSURFACE_API_URL` | Where the MCP server finds the app |
+| `ATTACKSURFACE_API_TOKEN` | The MCP server's API token |
+
+The app runs on this computer for now. The IP command only works if the app can see the visitor's real address, so a local copy can't use it. An admin can verify an IP instead by setting **Verified at** on the asset in `/admin/`.
+
 ## Using the API
 
 The API answers in JSON and shows only your own assets. Make a token on the app's **API Token** page, then send it with every request:
@@ -55,14 +167,80 @@ The app must be running while you use the tools.
 
 ## Demo and Sample Data
 
-Visitors who aren't logged in can press **View demo** on the home page. It shows made-up data on public pages where nothing can be changed. Its owner is a special account, made with no usable password.
+Visitors who aren't logged in can press **View demo** on the home page. It shows made-up data on public pages where nothing can be changed. Its owner is a special account, made with no usable password. The demo reloads its data when someone presses **View demo** and the data is over a day old.
 
 To show sample data in your own account, such as for the MCP server, `python manage.py add_sample_data <username>` adds an asset labelled "SAMPLE DATA (made up)" with two checks a week apart. Run `python manage.py update_kev` first. Its findings are invented, its address (203.0.113.10) is reserved for documentation, and it can't be checked. Run the command again for fresh dates, or add `--remove` to delete it.
 
+## Why an MCP Server
+
+I chose an MCP server instead of an Agent Skill because of what I saw in my Hermes lab. A skill is instructions that the model must turn into correct commands each time. In one run there, only the two checks with tested commands out of six came out right. An MCP tool is tested code, so the model only chooses which tool to call and with which values.
+
+### Claude Code as the harness
+
+I used Claude Code to build the project, and it is also the program that will run the MCP server. While building:
+
+- **Approval first:** Claude proposed each step and waited for my approval before building and before committing. These rules, and notes about my course, were kept in Claude Code's memory so they carried over.
+- **Checking its own tests:** Claude removed protections in a scratch copy to see whether a test failed.
+- **Independent review:** for the riskier steps I asked for a review by Codex, through an `xreview` skill in Claude Code. From step 3a on, a separate Claude agent checked each finding before I decided what to fix.
+
+**Not tested yet:** the MCP server has been run end to end against a copy of the app with made-up data, but not through Claude Code or on my real assets.
+
+## Instructor Feedback
+
+| Feedback | How it was applied |
+|---|---|
+| Scope-guard **Check now** so it can't be aimed at assets the user doesn't own | One function, `check_asset` in `exposure/checks.py`, makes every check for the website, API and MCP server. It refuses an asset that isn't verified, and any address that isn't public. The pages and the API only find the user's own assets. |
+| The schedule is tight, so protect time for the MCP server and change detection | Both were built before any stretch goal. No stretch goal has been built. |
+
+## Security
+
+- Pages that show or change an asset need a login and return 404 for someone else's asset. The only exception is the demo, which shows only its made-up asset.
+- An asset's owner, type and address can't be changed after it is added, not even through the API.
+- The secret key and API token are read from `.env`, which is git-ignored. The app won't start without a secret key.
+- IP verification codes are stored as a hash, work once and expire after 15 minutes.
+- Each user has one API token. It is shown once, when it is made. Deleting it stops it working.
+- The MCP server ignores proxy settings so the token isn't sent through one.
+
+## Limitations
+
+- **Passive data isn't complete.** The app only knows what Shodan has recorded. My homelab runs WireGuard on an open port, but Shodan shows nothing, because WireGuard doesn't answer strangers. "None seen" doesn't mean safe.
+- Changes between two checks can be missed, and "gone" means no longer reported, not fixed.
+- Ratings are simple rules, not severity scores. Service names are the usual ones for a port, not what is really running.
+- The KEV list only updates when `update_kev` is run.
+- A domain stays verified, and it can point to any IP. A domain behind Cloudflare shows Cloudflare's servers.
+- Only IPv4 is supported.
+- There is no password reset, email, login rate limit or API rate limit.
+- API tokens are stored as plain text in the database and don't expire.
+- An admin can skip the forms' checks and can verify an asset by hand.
+- The demo trusts its account's name, and anyone with shell or database access could change that account.
+- Two identical submissions at the same instant can give a server error.
+- The app hasn't been set up behind a reverse proxy or with HTTPS. That needs a trusted-proxy setting first.
+
 ## AI Usage
+
+This project was built with help from **Claude Code** (Anthropic's AI coding assistant), using the **Claude Opus 5.5** model, running in the terminal. I set the requirements and approved each step. Claude proposed what it would build, I approved or adjusted it, and then Claude wrote and tested the code. Every commit was made at my direction.
 
 ### What the AI Did
 
+- **Planning:** read my outline, the course notes and my earlier mini projects, checked the InternetDB and KEV data, and proposed a build order.
+- **Code:** wrote the Django project, models, forms, pages, verification, data clients, change detection, ratings, REST API, MCP server, sample data and demo.
+- **Port list:** wrote the 49 usual service names and the risky-port list from general knowledge. They weren't checked against the official IANA list.
+- **Testing:** wrote the 214 automated tests, and removed protections in scratch copies to check that tests failed. It ran the MCP server end to end on made-up data.
+- **Reviews:** Codex, a separate AI, reviewed ten steps at my request and reported 53 findings. Claude checked each one: 46 were fixed, 3 were invalid, and 4 were left as they are.
+- **Mistakes:** a migration check left an empty database file after Claude had said none would be made. Code reloaded in the running server before its migration was applied, which caused two server errors. One fix missed a crash that a later review found. Cloudflare header code was built for a setup I don't have and was removed. The demo caught the wrong database error, which the review found.
+- **Documentation:** drafted this README.
+
 ### What I Did Myself
 
+- Wrote the project outline, and set the rule that I approve everything before it is built.
+- Chose Python 3.13, the project and app names, IPv4 only, and to verify IP addresses as well as domains.
+- Decided the app would run without Cloudflare, and dropped Swagger after seeing the API help page.
+- Had the ideas for showing usual service names on ports and for a demo built into the app.
+- Asked about how the ratings and CVE matching work, which led to the Medium rating and the reasons.
+- Created my `.env` file, so my secret key was never shown to the AI.
+- Verified my own domain and ran **Check now** on it, before the fixes from those steps' reviews. I haven't repeated them since.
+- Looked up my homelab IP in Shodan.
+
 ### What I Changed In AI Code
+
+- I made no manual edits to AI code. All changes were made by explaining what I wanted to Claude Code and approving the result.
