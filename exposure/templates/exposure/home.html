@@ -4,6 +4,12 @@
 <div class="p-5 mb-4 bg-white rounded-3 shadow-sm">
     <h1 class="display-5 fw-bold">Attack Surface Monitor</h1>
     <p class="lead">See what the public internet can see about the servers you own: open ports, detected software, and known vulnerabilities that attackers are actively exploiting.</p>
-    <p class="mb-0">This app is passive. It never scans anything itself and only reads data that public sources have already collected.</p>
+    <p>This app is passive. It never scans anything itself and only reads data that public sources have already collected.</p>
+    {% if user.is_authenticated %}
+        <p class="mb-0">Welcome back, {{ user.username }}.</p>
+    {% else %}
+        <a href="{% url 'register' %}" class="btn btn-primary btn-lg me-2">Get Started</a>
+        <a href="{% url 'login' %}" class="btn btn-outline-secondary btn-lg">Login</a>
+    {% endif %}
 </div>
 {% endblock %}
