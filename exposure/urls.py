@@ -8,6 +8,9 @@ from . import views
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("demo/", views.demo, name="demo"),
+    path("demo/start/", views.demo_start, name="demo_start"),
+    path("demo/asset/", views.demo_detail, name="demo_detail"),
     path("assets/", views.asset_list, name="asset_list"),
     path("assets/new/", views.asset_create, name="asset_create"),
     path("assets/<int:pk>/", views.asset_detail, name="asset_detail"),

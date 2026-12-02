@@ -2,8 +2,11 @@
 # Gage Giffin
 # Final Project
 
+from datetime import timedelta
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import IntegrityError, OperationalError
 from django.db.models import Count
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -19,6 +22,7 @@ from .forms import AssetEditForm, AssetForm
 from .models import Asset, Finding, generate_token
 from .ports import service_name
 from .ratings import RATINGS, rate
+from .sample import demo_asset, demo_user, kev_is_loaded, load_sample
 from .verification import (
     CODE_LIFETIME,
     TXT_PREFIX,
@@ -28,6 +32,7 @@ from .verification import (
     hash_code,
 )
 
+DEMO_LIFETIME = timedelta(days=1)  # reload the demo's data when it is older
 HISTORY_LENGTH = 10  # how many past checks the asset page lists
 
 
@@ -80,10 +85,10 @@ def home(request):
     return render(request, "exposure/home.html")
 
 
-@login_required
-def asset_list(request):
+def overview_rows(assets):
+    """Return what the overview shows about each asset."""
     rows = []
-    for asset in Asset.objects.filter(owner=request.user):
+    for asset in assets:
         latest = asset.snapshots.first()
         changes = latest_changes(asset)
         rating, reason = rate(latest)
@@ -99,6 +104,12 @@ def asset_list(request):
         )
     # Riskiest first. Assets are already in name order, and sort() keeps that
     rows.sort(key=lambda row: RATINGS.index(row["rating"]))
+    return rows
+
+
+@login_required
+def asset_list(request):
+    rows = overview_rows(Asset.objects.filter(owner=request.user))
     return render(request, "exposure/asset_list.html", {"rows": rows})
 
 
@@ -244,3 +255,44 @@ def asset_check(request, pk):
 
 def api_docs(request):
     return render(request, "exposure/api_docs.html")
+
+
+@require_POST
+def demo_start(request):
+    """Load the demo's data if it is missing or old, then show it."""
+    asset = demo_asset()
+    if asset is None or asset.created_at < timezone.now() - DEMO_LIFETIME:
+        try:
+            load_sample(demo_user())
+        except (IntegrityError, OperationalError):
+            pass  # another visitor is loading it, or an admin changed the sample
+    if demo_asset() is None:
+        messages.error(request, "The demo isn't available right now. Please try again.")
+        return redirect("home")
+    return redirect("demo")
+
+
+def demo(request):
+    """The overview, for visitors who aren't logged in. Nothing can be changed."""
+    asset = demo_asset()
+    if asset is None:
+        return redirect("home")
+    context = {
+        "rows": overview_rows([asset]),
+        "demo": True,
+        "kev_missing": not kev_is_loaded(),
+    }
+    return render(request, "exposure/asset_list.html", context)
+
+
+def demo_detail(request):
+    """The sample asset's page. Nothing can be changed."""
+    asset = demo_asset()
+    if asset is None:
+        return redirect("home")
+    context = {
+        **asset_context(asset),
+        "demo": True,
+        "kev_missing": not kev_is_loaded(),
+    }
+    return render(request, "exposure/asset_detail.html", context)

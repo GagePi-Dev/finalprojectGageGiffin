@@ -36,6 +36,7 @@ from .forms import AssetEditForm, AssetForm
 from .models import CVE, Asset, Finding, Snapshot
 from .ports import RISKY_PORTS, SERVICES, is_risky, service_name
 from .ratings import rate
+from .sample import DEMO_USERNAME, demo_asset
 from .verification import (
     MAX_NAMESERVERS,
     VerificationError,
@@ -1597,3 +1598,147 @@ class SampleDataTests(TestCase):
             with self.assertRaises(RuntimeError):
                 self.run_command("gage")
         self.assertEqual(self.sample().snapshots.first().findings.count(), 6)
+
+
+class DemoTests(TestCase):
+    def setUp(self):
+        CVE.objects.create(cve_id="CVE-2021-41773", in_kev=True)
+
+    def start(self):
+        return self.client.post(reverse("demo_start"), follow=True)
+
+    def test_button_is_only_for_visitors(self):
+        self.assertContains(self.client.get(reverse("home")), "View demo")
+        self.client.force_login(User.objects.create_user("gage"))
+        self.assertNotContains(self.client.get(reverse("home")), "View demo")
+
+    def test_start_loads_the_demo_without_logging_in(self):
+        response = self.start()
+        self.assertContains(response, "203.0.113.10")
+        self.assertContains(response, "This data is made up")
+        self.assertContains(response, "Critical")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_start_refuses_get_and_needs_csrf(self):
+        self.assertEqual(self.client.get(reverse("demo_start")).status_code, 405)
+        browser = Client(enforce_csrf_checks=True)
+        self.assertEqual(browser.post(reverse("demo_start")).status_code, 403)
+        self.assertFalse(Asset.objects.exists())
+
+    def test_fresh_data_is_kept_and_old_data_is_replaced(self):
+        self.start()
+        first = demo_asset().pk
+        self.start()
+        self.assertEqual(demo_asset().pk, first)
+        Asset.objects.update(created_at=timezone.now() - timedelta(days=2))
+        self.start()
+        self.assertNotEqual(demo_asset().pk, first)
+        self.assertEqual(Asset.objects.count(), 1)
+
+    def test_two_visitors_at_once(self):
+        # The other visitor's copy may or may not be saved when this one fails
+        for problem in (IntegrityError("twice"), OperationalError("locked")):
+            with self.subTest(problem):
+                Asset.objects.all().delete()
+                with patch("exposure.views.load_sample", side_effect=problem) as load:
+                    response = self.start()
+                load.assert_called_once()
+                self.assertRedirects(response, reverse("home"))
+                self.assertContains(response, "The demo isn&#x27;t available right now")
+
+                self.start()
+                Asset.objects.update(created_at=timezone.now() - timedelta(days=2))
+                with patch("exposure.views.load_sample", side_effect=problem) as load:
+                    response = self.start()
+                load.assert_called_once()
+                self.assertRedirects(response, reverse("demo"))
+                self.assertContains(response, "203.0.113.10")
+
+    def test_pages_go_home_if_nothing_is_loaded(self):
+        for name in ("demo", "demo_detail"):
+            self.assertRedirects(self.client.get(reverse(name)), reverse("home"))
+        self.assertFalse(Asset.objects.exists())
+
+    def test_pages_have_greyed_out_buttons_and_no_way_to_change_anything(self):
+        self.start()
+        overview = self.client.get(reverse("demo"))
+        detail = self.client.get(reverse("demo_detail"))
+        for response, labels in (
+            (overview, ("Add Asset",)),
+            (detail, ("Edit", "Delete", "Check now")),
+        ):
+            for label in labels:
+                self.assertContains(
+                    response,
+                    f'<button type="button" class="btn btn-secondary" disabled>{label}</button>'
+                    if label != "Check now"
+                    else '<button type="button" class="btn btn-secondary mt-4" disabled>Check now</button>',
+                    html=True,
+                )
+            # The only form is the menu's, and visitors don't have that one
+            self.assertNotContains(response, "<form")
+            self.assertNotContains(response, "/assets/")
+        self.assertNotContains(detail, "Start verification")
+
+    def test_visitors_still_cannot_change_the_demo_asset(self):
+        self.start()
+        asset = demo_asset()
+        for name in (
+            "asset_edit",
+            "asset_delete",
+            "asset_check",
+            "asset_verify",
+            "ip_verify_start",
+        ):
+            url = reverse(name, args=[asset.pk])
+            response = self.client.post(url, {"label": "x"})
+            self.assertRedirects(response, f"{reverse('login')}?next={url}")
+        self.assertEqual(demo_asset().pk, asset.pk)
+
+    def test_demo_shows_only_the_sample(self):
+        self.start()
+        owner = User.objects.get(username=DEMO_USERNAME)
+        Asset.objects.create(owner=owner, kind=Asset.Kind.IP, value="8.8.8.8")
+        gage = User.objects.create_user("gage")
+        Asset.objects.create(owner=gage, kind=Asset.Kind.IP, value="9.9.9.9")
+        for name in ("demo", "demo_detail"):
+            response = self.client.get(reverse(name))
+            self.assertNotContains(response, "8.8.8.8")
+            self.assertNotContains(response, "9.9.9.9")
+
+    def test_another_users_sample_is_not_the_demo(self):
+        call_command("add_sample_data", User.objects.create_user("gage"), stdout=StringIO())
+        self.assertIsNone(demo_asset())
+        self.assertRedirects(self.client.get(reverse("demo")), reverse("home"))
+
+    def test_relabelled_asset_is_not_shown_or_deleted(self):
+        self.start()
+        Asset.objects.update(label="mine")
+        self.assertRedirects(self.client.get(reverse("demo")), reverse("home"))
+        self.assertContains(self.start(), "The demo isn&#x27;t available right now")
+        self.assertEqual(Asset.objects.get().label, "mine")
+
+    def test_nobody_can_log_in_to_or_register_the_demo_account(self):
+        self.start()
+        user = User.objects.get(username=DEMO_USERNAME)
+        self.assertFalse(user.has_usable_password())
+        self.assertFalse(user.is_staff or user.is_superuser)
+        self.assertFalse(Token.objects.filter(user=user).exists())
+        user.delete()
+        password = "correct-horse-battery-9"
+        self.client.post(
+            reverse("register"),
+            {
+                "username": DEMO_USERNAME,
+                "password1": password,
+                "password2": password,
+            },
+        )
+        self.assertFalse(User.objects.filter(username=DEMO_USERNAME).exists())
+
+    def test_demo_without_kev_says_so(self):
+        CVE.objects.update(in_kev=False)
+        response = self.start()
+        self.assertContains(response, "The KEV list isn't loaded")
+        badge = '<span class="badge text-bg-warning">High</span>'
+        self.assertContains(response, badge, html=True)

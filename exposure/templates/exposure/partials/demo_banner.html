@@ -1,0 +1,5 @@
+<div class="alert alert-info">
+    <strong>Demo.</strong> This data is made up, and nothing here can be changed.
+    <a href="{% url 'register' %}">Register</a> to add your own assets.
+    {% if kev_missing %}<br>The KEV list isn't loaded, so the exploited CVE rates High instead of Critical.{% endif %}
+</div>

@@ -10,7 +10,11 @@
         <a href="{% url 'asset_list' %}" class="btn btn-primary btn-lg">My Assets</a>
     {% else %}
         <a href="{% url 'register' %}" class="btn btn-primary btn-lg me-2">Get Started</a>
-        <a href="{% url 'login' %}" class="btn btn-outline-secondary btn-lg">Login</a>
+        <a href="{% url 'login' %}" class="btn btn-outline-secondary btn-lg me-2">Login</a>
+        <form method="post" action="{% url 'demo_start' %}" class="d-inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-primary btn-lg">View demo</button>
+        </form>
     {% endif %}
 </div>
 {% endblock %}

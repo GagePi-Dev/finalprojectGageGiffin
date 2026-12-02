@@ -53,9 +53,11 @@ claude mcp add attack-surface-monitor -- "$PWD/.venv/bin/python" "$PWD/mcp_serve
 
 The app must be running while you use the tools.
 
-## Sample Data
+## Demo and Sample Data
 
-For a demo, `python manage.py add_sample_data <username>` adds an asset labelled "SAMPLE DATA (made up)" with two checks a week apart. Run `python manage.py update_kev` first. Its findings are invented, its address (203.0.113.10) is reserved for documentation, and it can't be checked. Run the command again for fresh dates, or add `--remove` to delete it.
+Visitors who aren't logged in can press **View demo** on the home page. It shows made-up data on public pages where nothing can be changed. Its owner is a special account, made with no usable password.
+
+To show sample data in your own account, such as for the MCP server, `python manage.py add_sample_data <username>` adds an asset labelled "SAMPLE DATA (made up)" with two checks a week apart. Run `python manage.py update_kev` first. Its findings are invented, its address (203.0.113.10) is reserved for documentation, and it can't be checked. Run the command again for fresh dates, or add `--remove` to delete it.
 
 ## AI Usage
 
