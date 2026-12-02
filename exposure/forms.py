@@ -1,0 +1,61 @@
+# INF601 - Advanced Programming in Python
+# Gage Giffin
+# Final Project
+
+import ipaddress
+
+from django import forms
+from django.core.validators import DomainNameValidator
+
+from accounts.forms import BootstrapFormMixin
+
+from .models import Asset
+
+validate_domain = DomainNameValidator(accept_idna=False)
+
+
+class AssetForm(BootstrapFormMixin, forms.ModelForm):
+    """Adds an asset. The kind is worked out from the address."""
+
+    class Meta:
+        model = Asset
+        # owner is set by the view and kind by clean_value, never by the user
+        fields = ["value", "label", "notes"]
+        labels = {"value": "IP address or domain"}
+        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
+        help_texts = {"value": "A public IPv4 address or a domain that you own."}
+
+    def __init__(self, *args, owner, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.owner = owner
+
+    def clean_value(self):
+        value = self.cleaned_data["value"].lower().removesuffix(".")
+        try:
+            ip = ipaddress.ip_address(value)
+        except ValueError:
+            # Not an IP address, so it has to be a domain
+            validate_domain(value)
+            # A real domain's last part never starts with a digit (127.0.0.0x1 means 127.0.0.1)
+            last_part = value.split(".")[-1]
+            if last_part[0].isdigit():
+                raise forms.ValidationError("Enter a valid domain name.")
+            self.instance.kind = Asset.Kind.DOMAIN
+        else:
+            if ip.version != 4 or not ip.is_global or ip.is_multicast:
+                raise forms.ValidationError("Enter a public IPv4 address.")
+            self.instance.kind = Asset.Kind.IP
+
+        # owner isn't a form field, so Django skips the unique check on its own
+        if Asset.objects.filter(owner=self.owner, value__iexact=value).exists():
+            raise forms.ValidationError("You already added this asset.")
+        return value
+
+
+class AssetEditForm(BootstrapFormMixin, forms.ModelForm):
+    """Edits an asset. The address can't be changed, only the label and notes."""
+
+    class Meta:
+        model = Asset
+        fields = ["label", "notes"]
+        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}

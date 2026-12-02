@@ -6,7 +6,8 @@
     <p class="lead">See what the public internet can see about the servers you own: open ports, detected software, and known vulnerabilities that attackers are actively exploiting.</p>
     <p>This app is passive. It never scans anything itself and only reads data that public sources have already collected.</p>
     {% if user.is_authenticated %}
-        <p class="mb-0">Welcome back, {{ user.username }}.</p>
+        <p>Welcome back, {{ user.username }}.</p>
+        <a href="{% url 'asset_list' %}" class="btn btn-primary btn-lg">My Assets</a>
     {% else %}
         <a href="{% url 'register' %}" class="btn btn-primary btn-lg me-2">Get Started</a>
         <a href="{% url 'login' %}" class="btn btn-outline-secondary btn-lg">Login</a>

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}{% if asset %}Edit{% else %}Add{% endif %} Asset | Attack Surface Monitor{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8 col-lg-6">
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h3 mb-4">{% if asset %}Edit {{ asset.value }}{% else %}Add Asset{% endif %}</h1>
+                <form method="post">
+                    {% csrf_token %}
+                    {% include "partials/form_fields.html" %}
+                    <button type="submit" class="btn btn-primary">Save</button>
+                    <a href="{% if asset %}{% url 'asset_detail' asset.pk %}{% else %}{% url 'asset_list' %}{% endif %}" class="btn btn-secondary">Cancel</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
