@@ -4,37 +4,139 @@
 
 {% block content %}
 {% if demo %}{% include "exposure/partials/demo_banner.html" %}{% endif %}
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">{% if demo %}Demo Assets{% else %}My Assets{% endif %}</h1>
+<div class="page-header">
+    <div>
+        <h1 class="h3">{% if demo %}Demo Assets{% else %}My Assets{% endif %}</h1>
+        {% if not demo and total %}
+            <div class="small text-body-secondary">
+                {% if filtered %}Showing {{ rows|length }} of {{ total }}{% else %}{{ total }} asset{{ total|pluralize }}{% endif %} &middot; riskiest first
+            </div>
+        {% endif %}
+    </div>
     {% if demo %}
         <button type="button" class="btn btn-secondary" disabled>Add Asset</button>
     {% else %}
         <a href="{% url 'asset_create' %}" class="btn btn-primary">Add Asset</a>
     {% endif %}
 </div>
+
+{% if not demo and total %}
+    {# Summary: each card is also a link that filters by that rating #}
+    <div class="row g-2 mb-3">
+        <div class="col-6 col-md">
+            <a class="stat{% if not filters.rating %} is-active{% endif %}" href="{% url 'asset_list' %}">
+                <div class="small text-body-secondary">All</div>
+                <div class="num">{{ total }}</div>
+            </a>
+        </div>
+        {% for rating, count in counts %}
+            <div class="col-6 col-md">
+                <a class="stat{% if filters.rating == rating %} is-active{% endif %}" href="{% url 'asset_list' %}?rating={{ rating|urlencode }}">
+                    <div class="small">{% include "exposure/partials/rating_badge.html" %}</div>
+                    <div class="num">{{ count }}</div>
+                </a>
+            </div>
+        {% endfor %}
+    </div>
+
+    {# A GET form, so the filters show in the address and can be bookmarked #}
+    <form method="get" class="card card-body py-2 mb-3">
+        {% if filters.rating %}<input type="hidden" name="rating" value="{{ filters.rating }}">{% endif %}
+        <div class="row g-2 align-items-center">
+            <div class="col-md-4">
+                <input class="form-control form-control-sm" type="search" name="q" value="{{ filters.q }}" placeholder="Search address, label or notes" aria-label="Search">
+            </div>
+            <div class="col-6 col-md-2">
+                <select class="form-select form-select-sm" name="kind" aria-label="Type">
+                    <option value="">Any type</option>
+                    {% for value, name in kinds %}
+                        <option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <select class="form-select form-select-sm" name="verified" aria-label="Ownership">
+                    <option value="">Any ownership</option>
+                    <option value="yes"{% if filters.verified == "yes" %} selected{% endif %}>Verified</option>
+                    <option value="no"{% if filters.verified == "no" %} selected{% endif %}>Not verified</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" name="changed" value="1" id="changed"{% if filters.changed %} checked{% endif %}>
+                    <label class="form-check-label small" for="changed">Only with changes</label>
+                </div>
+            </div>
+            <div class="col-6 col-md-2 text-md-end">
+                <button type="submit" class="btn btn-sm btn-outline-primary">Filter</button>
+                {% if filtered %}<a class="btn btn-sm btn-link" href="{% url 'asset_list' %}">Clear</a>{% endif %}
+            </div>
+        </div>
+    </form>
+{% endif %}
+
 {% if rows %}
-    <p class="text-muted">Ratings are simple rules based on public data. "None seen" doesn't mean safe, and a CVE may already be patched.</p>
-    <div class="table-responsive">
-        <table class="table shadow-sm">
-            <thead>
-                <tr><th>Address</th><th>Type</th><th>Label</th><th>Ownership</th><th>Risk</th><th>Last check</th><th>Changes</th></tr>
+    {# Wide screens: a table #}
+    <div class="table-responsive table-assets">
+        <table class="table align-middle mb-1">
+            <thead class="small text-body-secondary">
+                <tr><th>Asset</th><th>Risk</th><th>Ownership</th><th>Last check</th><th>Changes</th><th></th></tr>
             </thead>
             <tbody>
                 {% for row in rows %}{% with asset=row.asset rating=row.rating %}
                     <tr>
-                        <td><a href="{% if demo %}{% url 'demo_detail' %}{% else %}{% url 'asset_detail' asset.pk %}{% endif %}">{{ asset.value }}</a></td>
-                        <td>{{ asset.get_kind_display }}</td>
-                        <td>{{ asset.label }}</td>
+                        <td>
+                            <a class="data fw-semibold" href="{% if demo %}{% url 'demo_detail' %}{% else %}{% url 'asset_detail' asset.pk %}{% endif %}">{{ asset.value }}</a>
+                            <div class="small text-body-secondary">{{ asset.get_kind_display }}{% if asset.label %} &middot; {{ asset.label }}{% endif %}</div>
+                        </td>
+                        <td>{% include "exposure/partials/rating_badge.html" %}<div class="small text-body-secondary mt-1">{{ row.reason }}</div></td>
                         <td>{% include "exposure/partials/verified_badge.html" %}</td>
-                        <td>{% include "exposure/partials/rating_badge.html" %}<br><small>{{ row.reason }}</small></td>
-                        <td>{% if row.latest %}{% include "partials/when.html" with when=row.latest.taken_at %}{% else %}Never{% endif %}</td>
-                        <td>{% if row.changes is None %}Nothing to compare{% else %}{{ row.change_count }}{% endif %}</td>
+                        <td>{% if row.latest %}{% include "partials/when.html" with when=row.latest.taken_at %}{% else %}<span class="text-body-secondary">Never</span>{% endif %}</td>
+                        <td>{% include "exposure/partials/change_counts.html" %}</td>
+                        <td class="text-end">
+                            {% if not demo and not asset.is_verified %}
+                                <a class="btn btn-sm btn-outline-primary" href="{% url 'asset_detail' asset.pk %}">Verify</a>
+                            {% endif %}
+                        </td>
                     </tr>
                 {% endwith %}{% endfor %}
             </tbody>
         </table>
     </div>
+
+    {# Phones: the same rows as cards #}
+    <div class="cards-assets">
+        {% for row in rows %}{% with asset=row.asset rating=row.rating %}
+            <div class="card mb-2">
+                <div class="card-body p-3 d-flex gap-3">
+                    <span class="sev-bar bar-{{ rating|slugify }}"></span>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="d-flex justify-content-between gap-2">
+                            <a class="data fw-semibold text-break" href="{% if demo %}{% url 'demo_detail' %}{% else %}{% url 'asset_detail' asset.pk %}{% endif %}">{{ asset.value }}</a>
+                            {% include "exposure/partials/rating_badge.html" %}
+                        </div>
+                        <div class="small text-body-secondary">{{ asset.get_kind_display }}{% if asset.label %} &middot; {{ asset.label }}{% endif %} &middot; {% include "exposure/partials/verified_badge.html" %}</div>
+                        <div class="small mt-1">{{ row.reason }}</div>
+                        <div class="small text-body-secondary mt-1">
+                            {% if row.latest %}{% include "partials/when.html" with when=row.latest.taken_at %}{% else %}Never checked{% endif %}
+                            &middot; {% include "exposure/partials/change_counts.html" %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        {% endwith %}{% endfor %}
+    </div>
+    <p class="small text-body-secondary mt-2">Ratings are simple rules based on public data. "None seen" doesn't mean safe, and a CVE may already be patched.</p>
+{% elif filtered %}
+    <div class="empty">
+        <div class="h5 text-body">No assets match these filters</div>
+        <a class="btn btn-outline-primary" href="{% url 'asset_list' %}">Clear filters</a>
+    </div>
 {% else %}
-    <p>You haven't added any assets yet.</p>
+    <div class="empty">
+        <div class="h5 text-body">No assets yet</div>
+        <p>Add a server's public IPv4 address, or a domain you own. You'll verify it before the first check.</p>
+        <a class="btn btn-primary" href="{% url 'asset_create' %}">Add your first asset</a>
+    </div>
 {% endif %}
 {% endblock %}

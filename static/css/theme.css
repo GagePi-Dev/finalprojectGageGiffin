@@ -145,3 +145,12 @@ pre.code { white-space: pre-wrap; word-break: break-all; padding-right: 4.5rem !
 
 /* Bootstrap's coloured table rows don't follow dark mode, so set them here */
 .table-danger { --bs-table-bg: var(--sev-critical-bg); --bs-table-color: var(--bs-body-color); --bs-table-border-color: var(--bs-border-color); }
+
+/* Coloured bar on the phone cards: one per rating */
+.bar-critical { background: var(--sev-critical); }
+.bar-high { background: var(--sev-high); }
+.bar-medium { background: var(--sev-medium); }
+.bar-low { background: var(--sev-low); }
+.bar-none-seen { background: var(--sev-none); }
+.bar-not-checked { background: var(--sev-unchecked); }
+.min-w-0 { min-width: 0; }

@@ -111,6 +111,8 @@ def overview_rows(assets):
                 "reason": reason,
                 "changes": changes,
                 "change_count": len(changes["new"] + changes["gone"]) if changes else 0,
+                "new_count": len(changes["new"]) if changes else 0,
+                "gone_count": len(changes["gone"]) if changes else 0,
             }
         )
     # Riskiest first. Assets are already in name order, and sort() keeps that
@@ -118,10 +120,56 @@ def overview_rows(assets):
     return rows
 
 
+def read_filters(params):
+    """Return the My Assets filters from the address. Unknown values are ignored."""
+    kind = params.get("kind", "")
+    verified = params.get("verified", "")
+    rating = params.get("rating", "")
+    return {
+        "q": params.get("q", "").strip()[:100],
+        "kind": kind if kind in Asset.Kind.values else "",
+        "verified": verified if verified in ("yes", "no") else "",
+        "rating": rating if rating in RATINGS else "",
+        "changed": params.get("changed") == "1",
+    }
+
+
+def matches(row, filters):
+    """Return True if an overview row passes every filter that is set."""
+    asset = row["asset"]
+    if filters["q"]:
+        text = f"{asset.value} {asset.label} {asset.notes}".casefold()
+        if filters["q"].casefold() not in text:
+            return False
+    if filters["kind"] and asset.kind != filters["kind"]:
+        return False
+    if filters["verified"] and asset.is_verified != (filters["verified"] == "yes"):
+        return False
+    if filters["rating"] and row["rating"] != filters["rating"]:
+        return False
+    if filters["changed"] and not row["change_count"]:
+        return False
+    return True
+
+
 @login_required
 def asset_list(request):
-    rows = overview_rows(Asset.objects.filter(owner=request.user))
-    return render(request, "exposure/asset_list.html", {"rows": rows})
+    all_rows = overview_rows(Asset.objects.filter(owner=request.user))
+    filters = read_filters(request.GET)
+    rows = [row for row in all_rows if matches(row, filters)]
+    # The summary always counts every asset, so it doesn't change with the filters
+    counts = []
+    for rating in RATINGS:
+        counts.append((rating, sum(1 for row in all_rows if row["rating"] == rating)))
+    context = {
+        "rows": rows,
+        "total": len(all_rows),
+        "counts": counts,
+        "filters": filters,
+        "filtered": any(filters.values()),
+        "kinds": Asset.Kind.choices,
+    }
+    return render(request, "exposure/asset_list.html", context)
 
 
 @login_required

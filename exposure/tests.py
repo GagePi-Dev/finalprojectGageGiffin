@@ -1796,3 +1796,89 @@ class PageShellTests(TestCase):
         for rating, css_class in (("None seen", "sev-none-seen"), ("Not checked", "sev-not-checked")):
             html = render_to_string("exposure/partials/rating_badge.html", {"rating": rating})
             self.assertIn(f'class="sev {css_class}"', html)
+
+
+class AssetListFilterTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.client.force_login(self.user)
+        now = timezone.now()
+        self.web = self.add("shop.example.com", "domain", "Online store", now, [("port", "80")])
+        self.vpn = self.add("198.51.100.7", "ip", "Office VPN", now, [("port", "3389")])
+        self.lab = self.add("192.0.2.99", "ip", "Home lab", None, [])
+        self.lab.notes = "behind the garage router"
+        self.lab.save()
+        # A second check for the VPN, so it has a change
+        snapshot = Snapshot.objects.create(asset=self.vpn)
+        snapshot.findings.create(ip="198.51.100.7", kind="port", value="3389")
+        snapshot.findings.create(ip="198.51.100.7", kind="port", value="22")
+        other = User.objects.create_user("other")
+        Asset.objects.create(owner=other, kind=Asset.Kind.IP, value="9.9.9.9", label="Online store")
+
+    def add(self, value, kind, label, verified_at, findings):
+        asset = Asset.objects.create(owner=self.user, kind=kind, value=value, label=label, verified_at=verified_at)
+        if verified_at:
+            snapshot = Snapshot.objects.create(asset=asset)
+            Snapshot.objects.filter(pk=snapshot.pk).update(taken_at=timezone.now() - timedelta(days=1))
+            for kind, value_ in findings:
+                snapshot.findings.create(ip="198.51.100.7", kind=kind, value=value_)
+        return asset
+
+    def shown(self, **params):
+        response = self.client.get(reverse("asset_list"), params)
+        return {row["asset"].value for row in response.context["rows"]}, response
+
+    def test_no_filters_shows_every_own_asset(self):
+        values, response = self.shown()
+        self.assertEqual(values, {"shop.example.com", "198.51.100.7", "192.0.2.99"})
+        self.assertFalse(response.context["filtered"])
+
+    def test_search_matches_address_label_and_notes_in_any_case(self):
+        self.assertEqual(self.shown(q="SHOP")[0], {"shop.example.com"})
+        self.assertEqual(self.shown(q="office")[0], {"198.51.100.7"})
+        self.assertEqual(self.shown(q="garage")[0], {"192.0.2.99"})
+        self.assertEqual(self.shown(q="online store")[0], {"shop.example.com"})
+
+    def test_type_ownership_rating_and_changes(self):
+        self.assertEqual(self.shown(kind="ip")[0], {"198.51.100.7", "192.0.2.99"})
+        self.assertEqual(self.shown(verified="no")[0], {"192.0.2.99"})
+        self.assertEqual(self.shown(verified="yes")[0], {"shop.example.com", "198.51.100.7"})
+        self.assertEqual(self.shown(rating="Medium")[0], {"198.51.100.7"})
+        self.assertEqual(self.shown(rating="Not checked")[0], {"192.0.2.99"})
+        self.assertEqual(self.shown(changed="1")[0], {"198.51.100.7"})
+        self.assertEqual(self.shown(kind="ip", verified="yes")[0], {"198.51.100.7"})
+
+    def test_unknown_values_are_ignored(self):
+        values, response = self.shown(kind="server", verified="maybe", rating="Bad", changed="yes")
+        self.assertEqual(len(values), 3)
+        self.assertFalse(response.context["filtered"])
+
+    def test_summary_counts_every_asset_whatever_the_filter(self):
+        response = self.shown(rating="Medium")[1]
+        counts = dict(response.context["counts"])
+        self.assertEqual(response.context["total"], 3)
+        self.assertEqual(counts["Medium"], 1)
+        self.assertEqual(counts["Not checked"], 1)
+        self.assertEqual(sum(counts.values()), 3)
+        self.assertContains(response, "Showing 1 of 3")
+        self.assertContains(response, 'stat is-active" href="/assets/?rating=Medium"')
+
+    def test_no_match_and_no_assets_say_what_to_do(self):
+        response = self.shown(q="nothing like this")[1]
+        self.assertContains(response, "No assets match these filters")
+        Asset.objects.filter(owner=self.user).delete()
+        response = self.shown()[1]
+        self.assertContains(response, "No assets yet")
+        self.assertContains(response, "Add your first asset")
+        self.assertNotContains(response, 'method="get"')
+
+    def test_search_text_is_escaped(self):
+        response = self.shown(q='"><script>alert(1)</script>')[1]
+        self.assertNotContains(response, "<script>alert(1)</script>")
+
+    def test_phone_cards_and_change_counts(self):
+        response = self.shown()[1]
+        self.assertContains(response, 'class="cards-assets"')
+        self.assertContains(response, "bar-medium")
+        self.assertContains(response, ">+1</span>")
+        self.assertContains(response, "Nothing to compare")
