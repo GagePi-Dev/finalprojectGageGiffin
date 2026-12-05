@@ -60,6 +60,17 @@ def display_findings(findings):
     return rows
 
 
+def history(asset):
+    """Return the asset's recent checks, newest first, each with its rating."""
+    # order_by is needed: Django drops the model's ordering when counting
+    snapshots = asset.snapshots.annotate(total=Count("findings")).order_by("-taken_at")
+    rows = []
+    for snapshot in snapshots[:HISTORY_LENGTH]:
+        rating, reason = rate(snapshot)
+        rows.append({"snapshot": snapshot, "rating": rating})
+    return rows
+
+
 def asset_context(asset):
     """Return what the asset page shows."""
     context = {
@@ -67,7 +78,7 @@ def asset_context(asset):
         "txt_name": f"{TXT_PREFIX}.{asset.value}",
         "latest": asset.snapshots.first(),
         "changes": latest_changes(asset),
-        "history": asset.snapshots.annotate(total=Count("findings"))[:HISTORY_LENGTH],
+        "history": history(asset),
     }
     context["rating"], context["reason"] = rate(context["latest"])
     if context["changes"]:

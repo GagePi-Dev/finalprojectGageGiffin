@@ -1037,11 +1037,18 @@ class ChangeTests(TestCase):
         self.assertContains(response, "There is nothing to compare yet.")
         self.assertNotContains(response, "Actively exploited")
 
-    def test_page_lists_ten_checks(self):
-        for days in range(12):
-            self.add_check(days)
+    def test_page_lists_the_ten_newest_checks_newest_first(self):
+        # Oldest first, like real checks, so the order can't come from the id
+        for days in range(11, -1, -1):
+            self.add_check(days, *[("8.8.8.8", "port", "80")] * (days == 0))
         response = self.client.get(self.url)
-        self.assertEqual(len(response.context["history"]), 10)
+        rows = response.context["history"]
+        dates = [row["snapshot"].taken_at for row in rows]
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(dates, sorted(dates, reverse=True))
+        self.assertEqual(dates[0], self.asset.snapshots.first().taken_at)
+        self.assertEqual(rows[0]["snapshot"].total, 1)
+        self.assertEqual([row["rating"] for row in rows[:2]], ["Low", "None seen"])
 
     def test_page_is_404_for_other_users(self):
         self.add_check(1)

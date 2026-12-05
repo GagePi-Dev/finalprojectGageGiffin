@@ -125,9 +125,9 @@
     </table>
     <h2 class="h5 mt-4">Recent checks</h2>
     <ul>
-        {% for snapshot in history %}
-            <li>{{ snapshot.taken_at }}: {{ snapshot.total }} finding{{ snapshot.total|pluralize }}</li>
-        {% endfor %}
+        {% for row in history %}{% with snapshot=row.snapshot rating=row.rating %}
+            <li>{{ snapshot.taken_at }}: {{ snapshot.total }} finding{{ snapshot.total|pluralize }} {% include "exposure/partials/rating_badge.html" %}</li>
+        {% endwith %}{% endfor %}
     </ul>
 {% endif %}
 {% if demo %}
