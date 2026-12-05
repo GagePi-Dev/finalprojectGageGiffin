@@ -172,3 +172,16 @@ class ServerTests(SimpleTestCase):
         await server.get_changes()
         await server.list_exploited_vulns()
         self.assertEqual({request.method for request in self.requests}, {"GET"})
+
+
+class SettingTests(SimpleTestCase):
+    def test_missing_or_blank_settings_use_the_default(self):
+        for value in (None, "", "   "):
+            with self.subTest(value=value):
+                environment = {} if value is None else {"MADE_UP_SETTING": value}
+                with patch.dict("os.environ", environment, clear=True):
+                    self.assertEqual(server.setting("MADE_UP_SETTING", "default"), "default")
+
+    def test_a_setting_is_trimmed(self):
+        with patch.dict("os.environ", {"MADE_UP_SETTING": " http://a.test "}, clear=True):
+            self.assertEqual(server.setting("MADE_UP_SETTING", "default"), "http://a.test")

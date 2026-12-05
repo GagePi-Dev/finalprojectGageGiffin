@@ -18,8 +18,15 @@ from pydantic import Field
 # Values come from the environment, or from the project's git-ignored .env file
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-API_URL = os.environ.get("ATTACKSURFACE_API_URL", "http://127.0.0.1:8000").rstrip("/")
-API_TOKEN = os.environ.get("ATTACKSURFACE_API_TOKEN", "").strip()
+
+
+def setting(name, default=""):
+    """Return a setting, or the default if it is missing or blank."""
+    return os.environ.get(name, "").strip() or default
+
+
+API_URL = setting("ATTACKSURFACE_API_URL", "http://127.0.0.1:8000").rstrip("/")
+API_TOKEN = setting("ATTACKSURFACE_API_TOKEN")
 
 TIMEOUT = 15  # seconds
 CHECK_TIMEOUT = 180  # a check of a domain with many addresses is slow
