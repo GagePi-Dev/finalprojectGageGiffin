@@ -22,6 +22,14 @@ class BootstrapFormMixin:
                 css_class = "form-control"
             widget.attrs["class"] = f"{widget.attrs.get('class', '')} {css_class}".strip()
 
+    def full_clean(self):
+        super().full_clean()
+        # Outline fields with errors in red (Bootstrap's is-invalid)
+        for name in self.errors:
+            if name in self.fields:
+                widget = self.fields[name].widget
+                widget.attrs["class"] = f"{widget.attrs.get('class', '')} is-invalid".strip()
+
 
 class RegisterForm(BootstrapFormMixin, UserCreationForm):
     pass

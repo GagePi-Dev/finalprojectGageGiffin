@@ -1,0 +1,147 @@
+/*
+ * Attack Surface Monitor theme.
+ * Only sets Bootstrap 5.3's own CSS variables and adds a few small classes,
+ * so templates keep using normal Bootstrap classes. See design/specimen.html.
+ */
+:root, [data-bs-theme="light"] {
+  --asm-ink: #0b1526;              /* navigation bar and footer */
+  --asm-ink-2: #14223a;
+  --asm-primary: #0d7377;          /* "radar teal": buttons and links */
+  --asm-primary-hover: #0a5b5e;
+  --asm-primary-soft: #e6f4f4;
+  --bs-body-bg: #f3f5f8;
+  --bs-body-color: #1b2333;
+  --bs-secondary-color: #5b6577;
+  --bs-border-color: #dde2ea;
+  --bs-link-color: #0d7377;  --bs-link-color-rgb: 13, 115, 119;
+  --bs-link-hover-color: #0a5b5e;  --bs-link-hover-color-rgb: 10, 91, 94;
+  --bs-font-sans-serif: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --bs-border-radius: .5rem;
+  --asm-card-bg: #ffffff;
+  --asm-code-bg: #f6f8fb;
+
+  /* The risk scale: one colour per rating, from worst to "not checked" */
+  --sev-critical: #b42318;  --sev-critical-bg: #fef3f2;
+  --sev-high: #c2410c;      --sev-high-bg: #fff4ed;
+  --sev-medium: #946200;    --sev-medium-bg: #fef9e7;
+  --sev-low: #1d4ed8;       --sev-low-bg: #eff4ff;
+  --sev-none: #15803d;      --sev-none-bg: #effbf3;
+  --sev-unchecked: #475467; --sev-unchecked-bg: #f2f4f7;
+}
+[data-bs-theme="dark"] {
+  --asm-ink: #070d18;
+  --asm-ink-2: #0f1a2c;
+  --asm-primary: #2fb3b8;
+  --asm-primary-hover: #4fc8cc;
+  --asm-primary-soft: #0f2e30;
+  --bs-body-bg: #0d1320;
+  --bs-body-color: #d7dde8;
+  --bs-secondary-color: #97a1b3;
+  --bs-border-color: #263247;
+  --bs-link-color: #4fc8cc;  --bs-link-color-rgb: 79, 200, 204;
+  --bs-link-hover-color: #8cdee1;  --bs-link-hover-color-rgb: 140, 222, 225;
+  --asm-card-bg: #131b2b;
+  --asm-code-bg: #0f1626;
+  --sev-critical: #ff8a80;  --sev-critical-bg: #3a1414;
+  --sev-high: #ffab70;      --sev-high-bg: #3a2010;
+  --sev-medium: #f5c451;    --sev-medium-bg: #33290d;
+  --sev-low: #8ab4ff;       --sev-low-bg: #14213d;
+  --sev-none: #6fd39a;      --sev-none-bg: #10301f;
+  --sev-unchecked: #a6b0c0; --sev-unchecked-bg: #1e2636;
+}
+
+/* Buttons: Bootstrap 5.3 reads these variables */
+.btn-primary {
+  --bs-btn-bg: var(--asm-primary); --bs-btn-border-color: var(--asm-primary);
+  --bs-btn-hover-bg: var(--asm-primary-hover); --bs-btn-hover-border-color: var(--asm-primary-hover);
+  --bs-btn-active-bg: var(--asm-primary-hover); --bs-btn-active-border-color: var(--asm-primary-hover);
+  --bs-btn-disabled-bg: var(--asm-primary); --bs-btn-disabled-border-color: var(--asm-primary);
+  --bs-btn-color: #fff; --bs-btn-hover-color: #fff; --bs-btn-active-color: #fff;
+}
+[data-bs-theme="dark"] .btn-primary { --bs-btn-color: #04201f; --bs-btn-hover-color: #04201f; --bs-btn-active-color: #04201f; }
+.btn-outline-primary {
+  --bs-btn-color: var(--asm-primary); --bs-btn-border-color: var(--asm-primary);
+  --bs-btn-hover-bg: var(--asm-primary); --bs-btn-hover-border-color: var(--asm-primary);
+  --bs-btn-active-bg: var(--asm-primary); --bs-btn-hover-color: #fff;
+}
+.card { --bs-card-bg: var(--asm-card-bg); --bs-card-border-color: var(--bs-border-color); }
+.table { --bs-table-bg: var(--asm-card-bg); }
+.form-control:focus, .form-select:focus { border-color: var(--asm-primary); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--asm-primary) 25%, transparent); }
+
+/* Navigation */
+.navbar-asm { background: var(--asm-ink); }
+.navbar-asm .nav-link.active { color: #fff; box-shadow: inset 0 -2px 0 var(--asm-primary); }
+.brand-mark { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: .4rem; background: var(--asm-primary); color: #fff; margin-right: .5rem; }
+.footer-asm { background: var(--asm-ink); color: #aeb8c9; }
+.footer-asm a { color: #d7dde8; }
+
+/* Risk badge: one class per rating (the rating, slugified) */
+.sev { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; font-size: .78rem; line-height: 1;
+       padding: .3rem .6rem; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.sev::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
+.sev-critical    { color: var(--sev-critical);  background: var(--sev-critical-bg);  border-color: color-mix(in srgb, var(--sev-critical) 30%, transparent); }
+.sev-high        { color: var(--sev-high);      background: var(--sev-high-bg);      border-color: color-mix(in srgb, var(--sev-high) 30%, transparent); }
+.sev-medium      { color: var(--sev-medium);    background: var(--sev-medium-bg);    border-color: color-mix(in srgb, var(--sev-medium) 30%, transparent); }
+.sev-low         { color: var(--sev-low);       background: var(--sev-low-bg);       border-color: color-mix(in srgb, var(--sev-low) 30%, transparent); }
+.sev-none-seen   { color: var(--sev-none);      background: var(--sev-none-bg);      border-color: color-mix(in srgb, var(--sev-none) 30%, transparent); }
+.sev-not-checked { color: var(--sev-unchecked); background: var(--sev-unchecked-bg); border-color: color-mix(in srgb, var(--sev-unchecked) 30%, transparent); }
+.sev-bar { width: 4px; border-radius: 4px; align-self: stretch; }
+
+/* Small status labels: ownership, new and gone */
+.tag { display: inline-block; font-size: .72rem; font-weight: 600; padding: .2rem .45rem; border-radius: .3rem; letter-spacing: .02em; }
+.tag-verified { background: var(--sev-none-bg); color: var(--sev-none); }
+.tag-unverified { background: var(--sev-unchecked-bg); color: var(--sev-unchecked); }
+.tag-new { background: var(--sev-high-bg); color: var(--sev-high); }
+.tag-gone { background: var(--sev-unchecked-bg); color: var(--sev-unchecked); text-decoration: line-through; }
+.tag-kev { background: var(--sev-critical); color: #fff; }
+
+/* Data: addresses, ports and CVE ids line up and are easy to scan */
+.data { font-family: var(--bs-font-monospace); font-variant-numeric: tabular-nums; }
+td.data, span.data, a.data, div.data { font-size: .9em; }
+.port-chip { display: inline-flex; align-items: baseline; gap: .35rem; border: 1px solid var(--bs-border-color); background: var(--asm-card-bg);
+             border-radius: .4rem; padding: .25rem .5rem; margin: 0 .35rem .35rem 0; font-size: .85rem; }
+.port-chip .data { font-weight: 600; }
+.port-chip.risky { border-color: color-mix(in srgb, var(--sev-medium) 50%, transparent); background: var(--sev-medium-bg); }
+pre.code { white-space: pre-wrap; word-break: break-all; padding-right: 4.5rem !important; background: var(--asm-code-bg); border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: .9rem 1rem; margin: 0; }
+.copy-wrap { position: relative; }
+.copy-wrap .btn-copy { position: absolute; top: .45rem; right: .45rem; }
+
+/* Page header: title, a line under it, and the page's buttons */
+.page-header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; justify-content: space-between; margin-bottom: 1.5rem; }
+.page-header h1 { margin: 0; }
+.eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 700; color: var(--bs-secondary-color); }
+
+/* Summary cards on My Assets */
+.stat { display: block; text-decoration: none; color: inherit; border: 1px solid var(--bs-border-color); background: var(--asm-card-bg);
+        border-radius: .6rem; padding: .85rem 1rem; height: 100%; }
+.stat:hover { border-color: var(--asm-primary); }
+.stat .num { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+.stat.is-active { border-color: var(--asm-primary); box-shadow: 0 0 0 2px var(--asm-primary-soft); }
+
+/* Empty states */
+.empty { text-align: center; padding: 2.5rem 1rem; border: 2px dashed var(--bs-border-color); border-radius: .75rem; color: var(--bs-secondary-color); }
+
+/* Demo banner */
+.demo-banner { background: repeating-linear-gradient(-45deg, var(--sev-medium-bg), var(--sev-medium-bg) 12px, transparent 12px, transparent 24px);
+               border: 1px solid color-mix(in srgb, var(--sev-medium) 40%, transparent); }
+
+/* Steps (how it works, verification) */
+.step-num { display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%;
+            background: var(--asm-primary-soft); color: var(--asm-primary); font-weight: 700; flex: none; }
+
+/* History list */
+.timeline { list-style: none; padding-left: 0; margin: 0; }
+.timeline li { position: relative; padding: 0 0 1rem 1.5rem; border-left: 2px solid var(--bs-border-color); margin-left: .4rem; }
+.timeline li::before { content: ""; position: absolute; left: -.45rem; top: .3rem; width: .8rem; height: .8rem; border-radius: 50%;
+                       background: var(--asm-card-bg); border: 2px solid var(--asm-primary); }
+.timeline li:last-child { border-left-color: transparent; }
+
+/* Asset cards replace the table on phones */
+@media (max-width: 767.98px) { .table-assets { display: none; } }
+@media (min-width: 768px) { .cards-assets { display: none; } }
+
+/* Form fields stand out from the page background */
+.form-control, .form-select { background-color: var(--asm-card-bg); }
+
+/* Bootstrap's coloured table rows don't follow dark mode, so set them here */
+.table-danger { --bs-table-bg: var(--sev-critical-bg); --bs-table-color: var(--bs-body-color); --bs-table-border-color: var(--bs-border-color); }

@@ -16,6 +16,7 @@ import httpx
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, OperationalError, transaction
+from django.template.loader import render_to_string
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -1747,5 +1748,51 @@ class DemoTests(TestCase):
         CVE.objects.update(in_kev=False)
         response = self.start()
         self.assertContains(response, "The KEV list isn't loaded")
-        badge = '<span class="badge text-bg-warning">High</span>'
+        badge = '<span class="sev sev-high">High</span>'
         self.assertContains(response, badge, html=True)
+
+
+class PageShellTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.client.force_login(self.user)
+
+    def test_theme_and_script_are_loaded(self):
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, "css/theme.css")
+        self.assertContains(response, "js/app.js")
+        self.assertContains(response, "data-theme-toggle")
+
+    def test_the_current_page_is_marked_in_the_menu(self):
+        asset = Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8")
+        for url in (reverse("asset_list"), reverse("asset_detail", args=[asset.pk])):
+            response = self.client.get(url)
+            self.assertContains(response, 'nav-link active" href="/assets/"')
+            self.assertNotContains(response, 'nav-link active" href="/"')
+        response = self.client.get(reverse("api_docs"))
+        self.assertContains(response, 'nav-link active" href="/api/docs/"')
+
+    def test_menu_has_the_token_page_and_logout(self):
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, reverse("api_token"))
+        self.assertContains(response, f'action="{reverse("logout")}"')
+
+    def test_fields_with_errors_are_outlined(self):
+        response = self.client.post(reverse("asset_create"), {"value": "192.168.1.10"})
+        form = response.context["form"]
+        self.assertIn("is-invalid", form.fields["value"].widget.attrs["class"])
+        self.assertNotIn("is-invalid", form.fields["label"].widget.attrs["class"])
+        self.assertContains(response, 'class="invalid-feedback d-block"')
+
+    def test_dates_are_relative_with_the_full_date_on_hover(self):
+        asset = Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8")
+        snapshot = Snapshot.objects.create(asset=asset)
+        Snapshot.objects.filter(pk=snapshot.pk).update(taken_at=timezone.now() - timedelta(hours=2))
+        response = self.client.get(reverse("asset_list"))
+        self.assertContains(response, "2\xa0hours ago")
+        self.assertContains(response, 'title="')
+
+    def test_rating_badge_class_comes_from_the_rating(self):
+        for rating, css_class in (("None seen", "sev-none-seen"), ("Not checked", "sev-not-checked")):
+            html = render_to_string("exposure/partials/rating_badge.html", {"rating": rating})
+            self.assertIn(f'class="sev {css_class}"', html)

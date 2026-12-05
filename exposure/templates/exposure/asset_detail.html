@@ -60,7 +60,7 @@
             <h2 class="h5">Verify that you control this IP address</h2>
             {% if callback_url %}
                 <p>Run this command from that network within 15 minutes. It is only shown once.</p>
-                <pre class="bg-light p-3"><code>curl -4 -d code={{ code }} {{ callback_url }}</code></pre>
+                <pre class="code"><code>curl -4 -d code={{ code }} {{ callback_url }}</code></pre>
                 <p>Then <a href="{% url 'asset_detail' asset.pk %}">reload this asset</a>.</p>
             {% else %}
                 <p>You get a command to run from that network. Verification lasts 30 days.</p>
@@ -100,14 +100,14 @@
         <p>Compared with {{ changes.older.taken_at }}:</p>
         <ul>
             {% for finding in new %}
-                <li><span class="badge text-bg-warning">New</span> {{ finding.ip }}: {{ finding.kind }} {{ finding.value }}{% if finding.service %} ({{ finding.service }}){% endif %}</li>
+                <li><span class="tag tag-new">NEW</span> {{ finding.ip }}: {{ finding.kind }} {{ finding.value }}{% if finding.service %} ({{ finding.service }}){% endif %}</li>
             {% endfor %}
             {% for finding in gone %}
-                <li><span class="badge text-bg-secondary">Gone</span> {{ finding.ip }}: {{ finding.kind }} {{ finding.value }}{% if finding.service %} ({{ finding.service }}){% endif %}</li>
+                <li><span class="tag tag-gone">GONE</span> {{ finding.ip }}: {{ finding.kind }} {{ finding.value }}{% if finding.service %} ({{ finding.service }}){% endif %}</li>
             {% endfor %}
         </ul>
     {% endif %}
-    <h2 class="h5 mt-4">Latest check: {{ latest.taken_at }}</h2>
+    <h2 class="h5 mt-4">Latest check: {% include "partials/when.html" with when=latest.taken_at %}</h2>
     <table class="table">
         <thead><tr><th>IP address</th><th>Kind</th><th>Found</th><th>Usual service</th></tr></thead>
         <tbody>
@@ -126,7 +126,7 @@
     <h2 class="h5 mt-4">Recent checks</h2>
     <ul>
         {% for row in history %}{% with snapshot=row.snapshot rating=row.rating %}
-            <li>{{ snapshot.taken_at }}: {{ snapshot.total }} finding{{ snapshot.total|pluralize }} {% include "exposure/partials/rating_badge.html" %}</li>
+            <li>{% include "partials/when.html" with when=snapshot.taken_at %}: {{ snapshot.total }} finding{{ snapshot.total|pluralize }} {% include "exposure/partials/rating_badge.html" %}</li>
         {% endwith %}{% endfor %}
     </ul>
 {% endif %}

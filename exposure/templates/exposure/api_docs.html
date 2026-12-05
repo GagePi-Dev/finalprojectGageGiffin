@@ -6,15 +6,15 @@
 <h1 class="h3 mb-3">Using the API</h1>
 <p>The API answers in JSON and shows only your own assets. Every request needs your token. <a href="{% url 'api_token' %}">Get your API token</a>.</p>
 <p>On a public site, only use the API over HTTPS. Over plain HTTP, others on the network could read your token.</p>
-<pre class="bg-white p-3"><code>curl -H "Authorization: Token YOUR_TOKEN" {{ request.scheme }}://{{ request.get_host }}/api/assets/</code></pre>
+<pre class="code"><code>curl -H "Authorization: Token YOUR_TOKEN" {{ request.scheme }}://{{ request.get_host }}/api/assets/</code></pre>
 <p>A sample answer:</p>
-<pre class="bg-white p-3"><code>[{"id": 1, "kind": "domain", "value": "example.com", "label": "", "notes": "",
+<pre class="code"><code>[{"id": 1, "kind": "domain", "value": "example.com", "label": "", "notes": "",
   "verified": true, "last_check": "2026-12-02T20:00:00Z",
   "rating": "Low", "reason": "Open ports or software, no CVEs reported"}]</code></pre>
 
 <h2 class="h5 mt-4">Endpoints</h2>
 <div class="table-responsive">
-    <table class="table bg-white">
+    <table class="table">
         <thead><tr><th>Method</th><th>Address</th><th>What it does</th></tr></thead>
         <tbody>
             <tr><td>GET</td><td><code>/api/assets/</code></td><td>Lists your assets</td></tr>
@@ -31,7 +31,7 @@
 </div>
 
 <h2 class="h5 mt-4">Examples</h2>
-<pre class="bg-white p-3"><code># Add an asset
+<pre class="code"><code># Add an asset
 curl -H "Authorization: Token YOUR_TOKEN" -d value=example.com {{ request.scheme }}://{{ request.get_host }}/api/assets/
 
 # Check it now
