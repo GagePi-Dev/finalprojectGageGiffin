@@ -7,7 +7,8 @@
     <div class="col-md-6 col-lg-5">
         <div class="card shadow-sm">
             <div class="card-body p-4">
-                <h1 class="h3 mb-4">Login</h1>
+                <div class="text-center mb-3"><span class="brand-mark fs-4">&#9678;</span></div>
+                <h1 class="h4 mb-4 text-center">Login</h1>
                 <form method="post">
                     {% csrf_token %}
                     {% include "partials/form_fields.html" %}
@@ -17,6 +18,10 @@
                 <p class="mt-3 mb-0 text-center">
                     New here? <a href="{% url 'register' %}">Create an account</a>
                 </p>
+                <form method="post" action="{% url 'demo_start' %}" class="text-center mt-2">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-link btn-sm">Or look around the demo first</button>
+                </form>
             </div>
         </div>
     </div>

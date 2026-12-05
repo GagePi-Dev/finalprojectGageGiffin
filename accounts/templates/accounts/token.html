@@ -3,12 +3,15 @@
 {% block title %}API Token | Attack Surface Monitor{% endblock %}
 
 {% block content %}
-<h1 class="h3 mb-3">API Token</h1>
+<div class="page-header"><h1 class="h3 mb-0">API Token</h1></div>
 <p>Programs use this token to see, add, edit, check and delete your assets through the <a href="{% url 'api_docs' %}">API</a>. Keep it private, like a password.</p>
 {% if key %}
     <div class="alert alert-success">
-        <p>Copy your token now. It won't be shown again.</p>
-        <code>{{ key }}</code>
+        <p class="fw-semibold">Copy your token now. It won't be shown again.</p>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <code class="data fs-6 text-break">{{ key }}</code>
+            {% include "partials/copy_button.html" with text=key %}
+        </div>
     </div>
 {% endif %}
 {% if has_token %}

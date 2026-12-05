@@ -6,7 +6,12 @@
 <h1 class="h3 mb-3">Using the API</h1>
 <p>The API answers in JSON and shows only your own assets. Every request needs your token. <a href="{% url 'api_token' %}">Get your API token</a>.</p>
 <p>On a public site, only use the API over HTTPS. Over plain HTTP, others on the network could read your token.</p>
-<pre class="code"><code>curl -H "Authorization: Token YOUR_TOKEN" {{ request.scheme }}://{{ request.get_host }}/api/assets/</code></pre>
+{% with command="curl -H \"Authorization: Token YOUR_TOKEN\" "|add:request.scheme|add:"://"|add:request.get_host|add:"/api/assets/" %}
+    <div class="copy-wrap">
+        <pre class="code"><code>{{ command }}</code></pre>
+        {% include "partials/copy_button.html" with text=command extra=" btn-copy" %}
+    </div>
+{% endwith %}
 <p>A sample answer:</p>
 <pre class="code"><code>[{"id": 1, "kind": "domain", "value": "example.com", "label": "", "notes": "",
   "verified": true, "last_check": "2026-12-02T20:00:00Z",

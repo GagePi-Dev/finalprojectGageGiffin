@@ -1963,3 +1963,71 @@ class AssetPageLayoutTests(TestCase):
         response = self.client.get(reverse("asset_detail", args=[domain.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("verified_until", response.context)
+
+
+class OtherPageTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+
+    def add(self, value, *findings, verified=True):
+        asset = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.IP, value=value,
+            verified_at=timezone.now() if verified else None,
+        )
+        for check in findings:
+            snapshot = Snapshot.objects.create(asset=asset)
+            for kind, finding in check:
+                snapshot.findings.create(ip=value, kind=kind, value=finding)
+        return asset
+
+    def test_home_summary_counts_own_assets(self):
+        self.client.force_login(self.user)
+        self.add("1.1.1.1", [("port", "80")], [("port", "80"), ("port", "3389")])
+        self.add("2.2.2.2", [("cve", "CVE-2026-1")])
+        self.add("3.3.3.3", [])
+        self.add("4.4.4.4", verified=False)
+        other = User.objects.create_user("other")
+        Asset.objects.create(owner=other, kind=Asset.Kind.IP, value="9.9.9.9")
+        context = self.client.get(reverse("home")).context
+        self.assertEqual(context["total"], 4)
+        self.assertEqual(context["urgent"], 1)
+        self.assertEqual(context["changed"], 1)
+        self.assertEqual(context["unverified"], 1)
+        # Riskiest first, never-checked assets left out, at most three
+        top = [row["asset"].value for row in context["top"]]
+        self.assertEqual(top, ["2.2.2.2", "1.1.1.1", "3.3.3.3"])
+
+    def test_home_leaves_out_assets_never_checked(self):
+        self.client.force_login(self.user)
+        self.add("4.4.4.4", verified=False)
+        self.assertEqual(self.client.get(reverse("home")).context["top"], [])
+
+    def test_home_for_a_new_user_and_a_visitor(self):
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(reverse("home")), "Add your first asset")
+        self.client.logout()
+        response = self.client.get(reverse("home"))
+        self.assertNotIn("total", response.context)
+        self.assertContains(response, "Get Started")
+
+    def test_missing_page_uses_the_site_404(self):
+        self.client.force_login(self.user)
+        other = User.objects.create_user("other")
+        asset = Asset.objects.create(owner=other, kind=Asset.Kind.IP, value="9.9.9.9")
+        for url in ("/no-such-page/", reverse("asset_detail", args=[asset.pk])):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 404)
+                self.assertContains(response, "There's nothing here", status_code=404)
+                self.assertNotContains(response, "9.9.9.9", status_code=404)
+
+    def test_500_page_renders_without_a_request(self):
+        html = render_to_string("500.html")
+        self.assertIn("Something went wrong on our side", html)
+        self.assertIn("css/theme.css", html)
+
+    def test_new_token_has_a_copy_button(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("api_token"))
+        key = Token.objects.get(user=self.user).key
+        self.assertContains(response, f'data-copy="{key}"')

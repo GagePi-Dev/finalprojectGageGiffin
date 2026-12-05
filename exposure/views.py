@@ -117,7 +117,19 @@ def asset_context(asset):
 
 
 def home(request):
-    return render(request, "exposure/home.html")
+    """The welcome page. Logged-in users also get a short summary of their assets."""
+    context = {}
+    if request.user.is_authenticated:
+        rows = overview_rows(Asset.objects.filter(owner=request.user))
+        context = {
+            "total": len(rows),
+            "urgent": sum(1 for row in rows if row["rating"] in ("Critical", "High")),
+            "unverified": sum(1 for row in rows if not row["asset"].is_verified),
+            "changed": sum(1 for row in rows if row["change_count"]),
+            # Riskiest first, so the top three are the ones to look at
+            "top": [row for row in rows if row["latest"]][:3],
+        }
+    return render(request, "exposure/home.html", context)
 
 
 def overview_rows(assets):

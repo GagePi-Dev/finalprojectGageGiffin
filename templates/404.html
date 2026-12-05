@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Not found | Attack Surface Monitor{% endblock %}
+
+{% block content %}
+{# Also shown for another user's asset, so it doesn't say whether one exists #}
+<div class="empty my-5">
+    <div class="display-6 text-body">404</div>
+    <div class="h5 text-body">There's nothing here</div>
+    <p>The page doesn't exist, or it isn't yours.</p>
+    <a class="btn btn-primary" href="{% url 'home' %}">Go home</a>
+</div>
+{% endblock %}
