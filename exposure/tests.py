@@ -4,6 +4,7 @@
 
 import ipaddress
 import json
+import tempfile
 from datetime import date, timedelta
 from io import StringIO
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, OperationalError, transaction
 from django.template.loader import render_to_string
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
@@ -2143,3 +2144,17 @@ class OtherPageTests(TestCase):
         response = self.client.post(reverse("api_token"))
         key = Token.objects.get(user=self.user).key
         self.assertContains(response, f'data-copy="{key}"')
+
+
+class StaticFileTests(TestCase):
+    def test_theme_is_served_with_debug_off(self):
+        # Debug is off in tests, so this is what a real server does
+        with tempfile.TemporaryDirectory() as folder:
+            with override_settings(STATIC_ROOT=folder):
+                call_command("collectstatic", interactive=False, verbosity=0)
+                client = Client()  # a new client loads WhiteNoise with this folder
+                for path in ("/static/css/theme.css", "/static/js/app.js"):
+                    with self.subTest(path=path):
+                        response = client.get(path)
+                        self.assertEqual(response.status_code, 200)
+                        self.assertGreater(len(b"".join(response.streaming_content)), 100)

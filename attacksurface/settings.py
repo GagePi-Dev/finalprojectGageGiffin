@@ -73,6 +73,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Serves the CSS and JavaScript when debug is off. Must come right after SecurityMiddleware
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -149,6 +151,8 @@ USE_TZ = True
 STATIC_URL = 'static/'
 # The app's own CSS and JavaScript
 STATICFILES_DIRS = [BASE_DIR / 'static']
+# collectstatic copies every static file here, and WhiteNoise serves them from here
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 
 # Email
