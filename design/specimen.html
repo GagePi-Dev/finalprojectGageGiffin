@@ -1,0 +1,1052 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design Specimen | Attack Surface Monitor</title>
+<!-- Same Bootstrap the app already loads in templates/base.html -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+
+<!-- ================================================================
+     THEME: this block would become static/css/theme.css
+     It only sets Bootstrap's own CSS variables and adds a few small
+     classes, so the templates keep using normal Bootstrap classes.
+     ================================================================ -->
+<style id="theme">
+:root, [data-bs-theme="light"] {
+  --asm-ink: #0b1526;              /* navigation bar and footer */
+  --asm-ink-2: #14223a;
+  --asm-primary: #0d7377;          /* "radar teal": buttons and links */
+  --asm-primary-hover: #0a5b5e;
+  --asm-primary-soft: #e6f4f4;
+  --bs-body-bg: #f3f5f8;
+  --bs-body-color: #1b2333;
+  --bs-secondary-color: #5b6577;
+  --bs-border-color: #dde2ea;
+  --bs-link-color: #0d7377;  --bs-link-color-rgb: 13, 115, 119;
+  --bs-link-hover-color: #0a5b5e;  --bs-link-hover-color-rgb: 10, 91, 94;
+  --bs-font-sans-serif: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --bs-border-radius: .5rem;
+  --asm-card-bg: #ffffff;
+  --asm-code-bg: #f6f8fb;
+
+  /* The risk scale: one colour per rating, from worst to "not checked" */
+  --sev-critical: #b42318;  --sev-critical-bg: #fef3f2;
+  --sev-high: #c2410c;      --sev-high-bg: #fff4ed;
+  --sev-medium: #946200;    --sev-medium-bg: #fef9e7;
+  --sev-low: #1d4ed8;       --sev-low-bg: #eff4ff;
+  --sev-none: #15803d;      --sev-none-bg: #effbf3;
+  --sev-unchecked: #475467; --sev-unchecked-bg: #f2f4f7;
+}
+[data-bs-theme="dark"] {
+  --asm-ink: #070d18;
+  --asm-ink-2: #0f1a2c;
+  --asm-primary: #2fb3b8;
+  --asm-primary-hover: #4fc8cc;
+  --asm-primary-soft: #0f2e30;
+  --bs-body-bg: #0d1320;
+  --bs-body-color: #d7dde8;
+  --bs-secondary-color: #97a1b3;
+  --bs-border-color: #263247;
+  --bs-link-color: #4fc8cc;  --bs-link-color-rgb: 79, 200, 204;
+  --bs-link-hover-color: #8cdee1;  --bs-link-hover-color-rgb: 140, 222, 225;
+  --asm-card-bg: #131b2b;
+  --asm-code-bg: #0f1626;
+  --sev-critical: #ff8a80;  --sev-critical-bg: #3a1414;
+  --sev-high: #ffab70;      --sev-high-bg: #3a2010;
+  --sev-medium: #f5c451;    --sev-medium-bg: #33290d;
+  --sev-low: #8ab4ff;       --sev-low-bg: #14213d;
+  --sev-none: #6fd39a;      --sev-none-bg: #10301f;
+  --sev-unchecked: #a6b0c0; --sev-unchecked-bg: #1e2636;
+}
+
+/* Buttons: Bootstrap 5.3 reads these variables */
+.btn-primary {
+  --bs-btn-bg: var(--asm-primary); --bs-btn-border-color: var(--asm-primary);
+  --bs-btn-hover-bg: var(--asm-primary-hover); --bs-btn-hover-border-color: var(--asm-primary-hover);
+  --bs-btn-active-bg: var(--asm-primary-hover); --bs-btn-active-border-color: var(--asm-primary-hover);
+  --bs-btn-disabled-bg: var(--asm-primary); --bs-btn-disabled-border-color: var(--asm-primary);
+  --bs-btn-color: #fff; --bs-btn-hover-color: #fff; --bs-btn-active-color: #fff;
+}
+[data-bs-theme="dark"] .btn-primary { --bs-btn-color: #04201f; --bs-btn-hover-color: #04201f; --bs-btn-active-color: #04201f; }
+.btn-outline-primary {
+  --bs-btn-color: var(--asm-primary); --bs-btn-border-color: var(--asm-primary);
+  --bs-btn-hover-bg: var(--asm-primary); --bs-btn-hover-border-color: var(--asm-primary);
+  --bs-btn-active-bg: var(--asm-primary); --bs-btn-hover-color: #fff;
+}
+.card { --bs-card-bg: var(--asm-card-bg); --bs-card-border-color: var(--bs-border-color); }
+.table { --bs-table-bg: var(--asm-card-bg); }
+.form-control:focus, .form-select:focus { border-color: var(--asm-primary); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--asm-primary) 25%, transparent); }
+
+/* Navigation */
+.navbar-asm { background: var(--asm-ink); }
+.navbar-asm .nav-link.active { color: #fff; box-shadow: inset 0 -2px 0 var(--asm-primary); }
+.brand-mark { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: .4rem; background: var(--asm-primary); color: #fff; margin-right: .5rem; }
+.footer-asm { background: var(--asm-ink); color: #aeb8c9; }
+.footer-asm a { color: #d7dde8; }
+
+/* Risk badge: one class per rating (the rating, slugified) */
+.sev { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; font-size: .78rem; line-height: 1;
+       padding: .3rem .6rem; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.sev::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
+.sev-critical    { color: var(--sev-critical);  background: var(--sev-critical-bg);  border-color: color-mix(in srgb, var(--sev-critical) 30%, transparent); }
+.sev-high        { color: var(--sev-high);      background: var(--sev-high-bg);      border-color: color-mix(in srgb, var(--sev-high) 30%, transparent); }
+.sev-medium      { color: var(--sev-medium);    background: var(--sev-medium-bg);    border-color: color-mix(in srgb, var(--sev-medium) 30%, transparent); }
+.sev-low         { color: var(--sev-low);       background: var(--sev-low-bg);       border-color: color-mix(in srgb, var(--sev-low) 30%, transparent); }
+.sev-none-seen   { color: var(--sev-none);      background: var(--sev-none-bg);      border-color: color-mix(in srgb, var(--sev-none) 30%, transparent); }
+.sev-not-checked { color: var(--sev-unchecked); background: var(--sev-unchecked-bg); border-color: color-mix(in srgb, var(--sev-unchecked) 30%, transparent); }
+.sev-bar { width: 4px; border-radius: 4px; align-self: stretch; }
+
+/* Small status labels: ownership, new and gone */
+.tag { display: inline-block; font-size: .72rem; font-weight: 600; padding: .2rem .45rem; border-radius: .3rem; letter-spacing: .02em; }
+.tag-verified { background: var(--sev-none-bg); color: var(--sev-none); }
+.tag-unverified { background: var(--sev-unchecked-bg); color: var(--sev-unchecked); }
+.tag-new { background: var(--sev-high-bg); color: var(--sev-high); }
+.tag-gone { background: var(--sev-unchecked-bg); color: var(--sev-unchecked); text-decoration: line-through; }
+.tag-kev { background: var(--sev-critical); color: #fff; }
+
+/* Data: addresses, ports and CVE ids line up and are easy to scan */
+.data { font-family: var(--bs-font-monospace); font-variant-numeric: tabular-nums; }
+td.data, span.data, a.data, div.data { font-size: .9em; }
+.port-chip { display: inline-flex; align-items: baseline; gap: .35rem; border: 1px solid var(--bs-border-color); background: var(--asm-card-bg);
+             border-radius: .4rem; padding: .25rem .5rem; margin: 0 .35rem .35rem 0; font-size: .85rem; }
+.port-chip .data { font-weight: 600; }
+.port-chip.risky { border-color: color-mix(in srgb, var(--sev-medium) 50%, transparent); background: var(--sev-medium-bg); }
+pre.code { white-space: pre-wrap; word-break: break-all; padding-right: 4.5rem !important; background: var(--asm-code-bg); border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: .9rem 1rem; margin: 0; }
+.copy-wrap { position: relative; }
+.copy-wrap .btn-copy { position: absolute; top: .45rem; right: .45rem; }
+
+/* Page header: title, a line under it, and the page's buttons */
+.page-header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; justify-content: space-between; margin-bottom: 1.5rem; }
+.page-header h1 { margin: 0; }
+.eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 700; color: var(--bs-secondary-color); }
+
+/* Summary cards on My Assets */
+.stat { display: block; text-decoration: none; color: inherit; border: 1px solid var(--bs-border-color); background: var(--asm-card-bg);
+        border-radius: .6rem; padding: .85rem 1rem; height: 100%; }
+.stat:hover { border-color: var(--asm-primary); }
+.stat .num { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+.stat.is-active { border-color: var(--asm-primary); box-shadow: 0 0 0 2px var(--asm-primary-soft); }
+
+/* Empty states */
+.empty { text-align: center; padding: 2.5rem 1rem; border: 2px dashed var(--bs-border-color); border-radius: .75rem; color: var(--bs-secondary-color); }
+
+/* Demo banner */
+.demo-banner { background: repeating-linear-gradient(-45deg, var(--sev-medium-bg), var(--sev-medium-bg) 12px, transparent 12px, transparent 24px);
+               border: 1px solid color-mix(in srgb, var(--sev-medium) 40%, transparent); }
+
+/* Steps (how it works, verification) */
+.step-num { display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%;
+            background: var(--asm-primary-soft); color: var(--asm-primary); font-weight: 700; flex: none; }
+
+/* History list */
+.timeline { list-style: none; padding-left: 0; margin: 0; }
+.timeline li { position: relative; padding: 0 0 1rem 1.5rem; border-left: 2px solid var(--bs-border-color); margin-left: .4rem; }
+.timeline li::before { content: ""; position: absolute; left: -.45rem; top: .3rem; width: .8rem; height: .8rem; border-radius: 50%;
+                       background: var(--asm-card-bg); border: 2px solid var(--asm-primary); }
+.timeline li:last-child { border-left-color: transparent; }
+
+/* Asset cards replace the table on phones */
+@media (max-width: 767.98px) { .table-assets { display: none; } }
+@media (min-width: 768px) { .cards-assets { display: none; } }
+</style>
+
+<!-- ================================================================
+     SPECIMEN ONLY: layout of this document (not part of the theme)
+     ================================================================ -->
+<style>
+body { scroll-behavior: smooth; }
+.spec-nav { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; font-size: .9rem; }
+.spec-nav a { display: block; padding: .2rem .5rem; border-radius: .3rem; text-decoration: none; color: var(--bs-body-color); }
+.spec-nav a:hover { background: var(--asm-primary-soft); }
+.spec-nav .grp { margin-top: .8rem; font-weight: 700; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--bs-secondary-color); padding-left: .5rem; }
+.spec-section { padding-top: 2.5rem; scroll-margin-top: 1rem; }
+.spec-section > h2 { border-bottom: 1px solid var(--bs-border-color); padding-bottom: .5rem; margin-bottom: 1rem; }
+.frame { border: 1px solid var(--bs-border-color); border-radius: .75rem; overflow: hidden; background: var(--bs-body-bg);
+         box-shadow: 0 6px 24px rgba(10, 20, 40, .08); margin-bottom: 1rem; }
+.frame-bar { display: flex; align-items: center; gap: .6rem; padding: .45rem .8rem; background: var(--asm-code-bg); border-bottom: 1px solid var(--bs-border-color); font-size: .8rem; }
+.frame-bar .dots span { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--bs-border-color); margin-right: .25rem; }
+.frame-bar .url { flex: 1; background: var(--asm-card-bg); border: 1px solid var(--bs-border-color); border-radius: 999px; padding: .1rem .7rem; color: var(--bs-secondary-color); }
+.frame-bar .tpl { color: var(--bs-secondary-color); }
+.frame-body { padding: 1.5rem; }
+.frame-phone { max-width: 390px; }
+.rec { display: inline-block; font-size: .68rem; font-weight: 700; background: #6d28d9; color: #fff; border-radius: .3rem; padding: .1rem .35rem; vertical-align: middle; letter-spacing: .03em; }
+.note { border-left: 3px solid var(--asm-primary); background: var(--asm-primary-soft); padding: .6rem .9rem; border-radius: 0 .4rem .4rem 0; font-size: .9rem; }
+.swatch { height: 3.2rem; border-radius: .4rem; border: 1px solid var(--bs-border-color); }
+.was { opacity: .9; }
+</style>
+</head>
+<body>
+
+<div class="container-xxl py-4">
+<div class="row g-4">
+
+<!-- Specimen table of contents -->
+<aside class="col-lg-2 d-none d-lg-block">
+  <nav class="spec-nav">
+    <div class="fw-bold mb-2">Specimen</div>
+    <a href="#intro">How to read this</a>
+    <div class="grp">Foundations</div>
+    <a href="#color">Colour and risk scale</a>
+    <a href="#type">Type and data</a>
+    <a href="#components">Components</a>
+    <a href="#shell">Page shell</a>
+    <div class="grp">Pages</div>
+    <a href="#p-home">Home (visitor)</a>
+    <a href="#p-dashboard">Home (logged in)</a>
+    <a href="#p-auth">Login and Register</a>
+    <a href="#p-assets">My Assets</a>
+    <a href="#p-assets-phone">My Assets on a phone</a>
+    <a href="#p-assets-empty">My Assets, empty</a>
+    <a href="#p-asset">Asset page</a>
+    <a href="#p-verify">Verification</a>
+    <a href="#p-forms">Add and Edit</a>
+    <a href="#p-delete">Delete</a>
+    <a href="#p-token">API Token</a>
+    <a href="#p-api">API help</a>
+    <a href="#p-demo">Demo</a>
+    <a href="#p-errors">Error pages</a>
+    <div class="grp">Plan</div>
+    <a href="#recs">Recommendations</a>
+    <a href="#django">How it fits Django</a>
+    <a href="#steps">Suggested steps</a>
+  </nav>
+</aside>
+
+<main class="col-lg-10">
+
+<!-- ============================================================ -->
+<section id="intro">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+    <div>
+      <div class="eyebrow">Attack Surface Monitor · INF601 Final Project</div>
+      <h1 class="display-6 fw-bold mb-1">Design Specimen</h1>
+      <p class="lead mb-0">A theme and page structure for every page in the app, built on the Bootstrap 5.3.3 the app already uses.</p>
+    </div>
+    <div class="btn-group" role="group" aria-label="Colour mode">
+      <button type="button" class="btn btn-outline-primary active" data-mode="light">Light</button>
+      <button type="button" class="btn btn-outline-primary" data-mode="dark">Dark</button>
+    </div>
+  </div>
+  <div class="row g-3 mt-2">
+    <div class="col-md-4"><div class="note"><strong>Pages</strong> are drawn inside a browser frame that names the Django template they replace.</div></div>
+    <div class="col-md-4"><div class="note"><span class="rec">R4</span> marks something <strong>new</strong> that isn't in the app yet. Each one is listed under <a href="#recs">Recommendations</a> so you can pick.</div></div>
+    <div class="col-md-4"><div class="note">All data shown is <strong>made up</strong>, using addresses reserved for documentation. Nothing here talks to the app.</div></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="color" class="spec-section">
+  <h2 class="h3">Colour and risk scale</h2>
+  <p>A dark navy shell with one accent colour, <strong>radar teal</strong>, for buttons and links. Teal isn't used by any rating, so a button never looks like a risk level. Today, Medium and Low use the same blues as buttons and links.</p>
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-md-3"><div class="swatch" style="background:var(--asm-ink)"></div><div class="small mt-1"><strong>Ink</strong> · navigation, footer</div></div>
+    <div class="col-6 col-md-3"><div class="swatch" style="background:var(--asm-primary)"></div><div class="small mt-1"><strong>Radar teal</strong> · buttons, links</div></div>
+    <div class="col-6 col-md-3"><div class="swatch" style="background:var(--bs-body-bg)"></div><div class="small mt-1"><strong>Background</strong></div></div>
+    <div class="col-6 col-md-3"><div class="swatch" style="background:var(--asm-card-bg)"></div><div class="small mt-1"><strong>Cards and tables</strong></div></div>
+  </div>
+
+  <h3 class="h5">The risk scale</h3>
+  <p class="mb-2">Warm colours for risk, cool for "less known". Each badge has a dot and a word, so it doesn't rely on colour alone.</p>
+  <div class="table-responsive">
+  <table class="table align-middle">
+    <thead><tr><th>Badge</th><th>Rule (worst one that applies)</th><th>Today</th></tr></thead>
+    <tbody>
+      <tr><td><span class="sev sev-critical">Critical</span></td><td>A CVE is on CISA's KEV list</td><td><span class="badge text-bg-danger was">Critical</span></td></tr>
+      <tr><td><span class="sev sev-high">High</span></td><td>Any CVE is reported</td><td><span class="badge text-bg-warning was">High</span></td></tr>
+      <tr><td><span class="sev sev-medium">Medium</span></td><td>A risky port is open</td><td><span class="badge text-bg-primary was">Medium</span></td></tr>
+      <tr><td><span class="sev sev-low">Low</span></td><td>Only other ports or software</td><td><span class="badge text-bg-info was">Low</span></td></tr>
+      <tr><td><span class="sev sev-none-seen">None seen</span></td><td>Nothing is known, which doesn't mean safe</td><td><span class="badge text-bg-success was">None seen</span></td></tr>
+      <tr><td><span class="sev sev-not-checked">Not checked</span></td><td>No check yet</td><td><span class="badge text-bg-secondary was">Not checked</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="note"><strong>Django:</strong> <code>rating_badge.html</code> shrinks from 13 lines to one:
+    <code>&lt;span class="sev sev-{{ rating|slugify }}"&gt;{{ rating }}&lt;/span&gt;</code>. <code>slugify</code> turns "None seen" into <code>none-seen</code>.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="type" class="spec-section">
+  <h2 class="h3">Type and data</h2>
+  <div class="row g-4">
+    <div class="col-md-6">
+      <div class="eyebrow mb-1">Eyebrow · section label</div>
+      <div class="h2 fw-bold mb-1">Page title</div>
+      <div class="h5 mb-1">Section heading</div>
+      <p class="mb-1">Body text uses the computer's own font, so there's nothing to download.</p>
+      <p class="text-body-secondary small">Secondary text for reasons, dates and hints.</p>
+    </div>
+    <div class="col-md-6">
+      <p class="mb-2">Addresses, ports and CVE IDs use a fixed-width font, so they line up in columns:</p>
+      <table class="table table-sm mb-2">
+        <tbody>
+          <tr><td class="data">203.0.113.10</td><td class="data">3389</td><td class="data">CVE-2021-41773</td></tr>
+          <tr><td class="data">198.51.100.7</td><td class="data">22</td><td class="data">CVE-2021-44790</td></tr>
+        </tbody>
+      </table>
+      <p class="small text-body-secondary mb-0"><strong>Django:</strong> add <code>class="data"</code> to those cells.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="components" class="spec-section">
+  <h2 class="h3">Components</h2>
+
+  <h3 class="h6 eyebrow">Buttons</h3>
+  <div class="d-flex flex-wrap gap-2 mb-2">
+    <button class="btn btn-primary">Check now</button>
+    <button class="btn btn-outline-primary">View demo</button>
+    <button class="btn btn-outline-secondary">Edit</button>
+    <button class="btn btn-outline-danger">Delete</button>
+    <button class="btn btn-primary" disabled>Check now</button>
+    <button class="btn btn-sm btn-outline-secondary">Copy</button>
+  </div>
+  <p class="small text-body-secondary">One primary button per page section. Delete is always outlined and always asks first.</p>
+
+  <h3 class="h6 eyebrow mt-4">Labels</h3>
+  <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+    <span class="tag tag-verified">VERIFIED</span>
+    <span class="tag tag-unverified">NOT VERIFIED</span>
+    <span class="tag tag-new">NEW</span>
+    <span class="tag tag-gone">GONE</span>
+    <span class="tag tag-kev">EXPLOITED</span>
+  </div>
+
+  <h3 class="h6 eyebrow mt-4">Ports <span class="rec">R9</span></h3>
+  <div class="mb-1">
+    <span class="port-chip"><span class="data">80</span><span class="text-body-secondary">HTTP</span></span>
+    <span class="port-chip"><span class="data">443</span><span class="text-body-secondary">HTTPS</span></span>
+    <span class="port-chip risky" title="Risky port"><span class="data">3389</span><span>RDP</span></span>
+    <span class="port-chip"><span class="data">8443</span><span class="text-body-secondary">HTTPS (alternate)</span></span>
+  </div>
+  <p class="small text-body-secondary">Risky ports get the Medium colour, matching the rule that rates them.</p>
+
+  <h3 class="h6 eyebrow mt-4">Messages</h3>
+  <div class="alert alert-success alert-dismissible mb-2">Checked shop.example.com.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+  <div class="alert alert-info mb-2">Already checked in the last hour. Showing that result.</div>
+  <div class="alert alert-danger mb-2">Verify that you control this asset first.</div>
+  <p class="small text-body-secondary">These are Django's <code>messages</code>, as today. Only the colours change.</p>
+
+  <h3 class="h6 eyebrow mt-4">Code with a copy button <span class="rec">R7</span></h3>
+  <div class="copy-wrap mb-2">
+    <pre class="code"><code>curl -4 -d code=Xh3…9q http://127.0.0.1:8000/verify/</code></pre>
+    <button class="btn btn-sm btn-outline-secondary btn-copy" data-copy="curl -4 -d code=Xh3…9q http://127.0.0.1:8000/verify/">Copy</button>
+  </div>
+
+  <h3 class="h6 eyebrow mt-4">Empty state <span class="rec">R5</span></h3>
+  <div class="empty mb-2">
+    <div class="h5 text-body">No assets yet</div>
+    <p class="mb-3">Add a server's public IPv4 address or a domain you own.</p>
+    <a class="btn btn-primary" href="#p-forms">Add your first asset</a>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="shell" class="spec-section">
+  <h2 class="h3">Page shell</h2>
+  <p>The navigation bar shows which page you're on <span class="rec">R2</span>, and the account links move into one menu. The footer names the data sources and how fresh the KEV list is <span class="rec">R10</span>.</p>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">127.0.0.1:8000/assets/</span><span class="tpl">templates/base.html</span></div>
+    <nav class="navbar navbar-expand navbar-dark navbar-asm">
+      <div class="container-fluid px-4">
+        <a class="navbar-brand d-flex align-items-center" href="#shell"><span class="brand-mark" aria-hidden="true">◎</span>Attack Surface Monitor</a>
+        <ul class="navbar-nav me-auto">
+          <li class="nav-item"><a class="nav-link" href="#shell">Home</a></li>
+          <li class="nav-item"><a class="nav-link active" aria-current="page" href="#shell">My Assets</a></li>
+          <li class="nav-item"><a class="nav-link" href="#shell">API</a></li>
+        </ul>
+        <ul class="navbar-nav">
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown" aria-expanded="false">alex</a>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="#p-token">API Token</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><button class="dropdown-item" type="button">Logout</button></li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </nav>
+    <div class="frame-body"><div class="text-body-secondary small">(page content)</div></div>
+    <footer class="footer-asm py-3 small">
+      <div class="container-fluid px-4 d-flex flex-wrap justify-content-between gap-2">
+        <span>Attack Surface Monitor · INF601 Final Project · Gage Giffin</span>
+        <span>Data: <a href="#">Shodan InternetDB</a> · <a href="#">CISA KEV</a> (1,814 entries, newest added Dec 3, 2026)</span>
+      </div>
+    </footer>
+  </div>
+  <div class="note"><strong>Django:</strong> the active link uses <code>request.resolver_match.url_name</code>, for example
+    <code>{% if request.resolver_match.url_name == "asset_list" %}active{% endif %}</code>. Logout stays a POST form inside the menu.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-home" class="spec-section">
+  <h2 class="h3">Home (visitor)</h2>
+  <p>Today the home page is one box and a lot of empty space. This version explains the idea in three steps and makes the demo the easiest thing to try.</p>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">127.0.0.1:8000/</span><span class="tpl">exposure/templates/exposure/home.html</span></div>
+    <div class="frame-body">
+      <div class="row align-items-center g-4 mb-4">
+        <div class="col-lg-7">
+          <div class="eyebrow mb-2">Passive exposure monitoring</div>
+          <h1 class="display-6 fw-bold">See your servers the way the internet sees them.</h1>
+          <p class="lead">Open ports, detected software and known vulnerabilities, with the ones attackers are actively exploiting flagged first.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-primary btn-lg">View the demo</button>
+            <a class="btn btn-outline-secondary btn-lg" href="#p-auth">Create an account</a>
+          </div>
+          <p class="small text-body-secondary mt-2 mb-0">Already have one? <a href="#p-auth">Log in</a></p>
+        </div>
+        <div class="col-lg-5">
+          <div class="card shadow-sm">
+            <div class="card-body">
+              <div class="d-flex justify-content-between align-items-center mb-2"><span class="data fw-semibold">203.0.113.10</span><span class="sev sev-critical">Critical</span></div>
+              <div class="small text-body-secondary mb-2">Sample data</div>
+              <div class="small mb-1"><span class="tag tag-new">NEW</span> <span class="data">3389</span> RDP</div>
+              <div class="small mb-1"><span class="tag tag-kev">EXPLOITED</span> <span class="data">CVE-2021-41773</span></div>
+              <div class="small"><span class="tag tag-gone">GONE</span> <span class="data">22</span> SSH</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-4"><div class="d-flex gap-3"><span class="step-num">1</span><div><strong>Add and verify</strong><div class="small text-body-secondary">Add an IP or domain, then prove you control it with a DNS record or a one-time command.</div></div></div></div>
+        <div class="col-md-4"><div class="d-flex gap-3"><span class="step-num">2</span><div><strong>Check</strong><div class="small text-body-secondary">The app reads what Shodan has already seen. It never scans anything itself.</div></div></div></div>
+        <div class="col-md-4"><div class="d-flex gap-3"><span class="step-num">3</span><div><strong>Watch for changes</strong><div class="small text-body-secondary">See what's new or gone, and which CVEs CISA says are being exploited.</div></div></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><strong>Django:</strong> the sample card is plain HTML in the template, labelled as sample data. "View the demo" stays the POST form it is now.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-dashboard" class="spec-section">
+  <h2 class="h3">Home (logged in) <span class="rec">R3</span></h2>
+  <p>Today a logged-in user sees the visitor's page with a "My Assets" button. This turns it into a short summary of what needs attention, using numbers the overview already works out.</p>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">127.0.0.1:8000/</span><span class="tpl">home.html (logged in)</span></div>
+    <div class="frame-body">
+      <div class="page-header">
+        <div><div class="eyebrow">Welcome back, alex</div><h1 class="h3">What needs attention</h1></div>
+        <a class="btn btn-primary" href="#p-assets">Go to My Assets</a>
+      </div>
+      <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3"><a class="stat" href="#p-assets"><div class="small text-body-secondary">Actively exploited</div><div class="num" style="color:var(--sev-critical)">1</div><div class="small">asset</div></a></div>
+        <div class="col-6 col-md-3"><a class="stat" href="#p-assets"><div class="small text-body-secondary">Changed in the last check</div><div class="num">3</div><div class="small">assets</div></a></div>
+        <div class="col-6 col-md-3"><a class="stat" href="#p-assets"><div class="small text-body-secondary">Need verifying</div><div class="num">3</div><div class="small">assets</div></a></div>
+        <div class="col-6 col-md-3"><a class="stat" href="#p-assets"><div class="small text-body-secondary">Never checked</div><div class="num">2</div><div class="small">assets</div></a></div>
+      </div>
+      <div class="card">
+        <div class="card-header bg-transparent fw-semibold">Riskiest assets</div>
+        <ul class="list-group list-group-flush">
+          <li class="list-group-item d-flex justify-content-between align-items-center"><span><span class="data">203.0.113.10</span> <span class="text-body-secondary small">SAMPLE DATA (made up)</span></span><span class="sev sev-critical">Critical</span></li>
+          <li class="list-group-item d-flex justify-content-between align-items-center"><span><span class="data">shop.example.com</span> <span class="text-body-secondary small">Online store</span></span><span class="sev sev-high">High</span></li>
+          <li class="list-group-item d-flex justify-content-between align-items-center"><span><span class="data">198.51.100.7</span> <span class="text-body-secondary small">Office VPN</span></span><span class="sev sev-medium">Medium</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="note"><strong>Django:</strong> the <code>home</code> view calls the existing <code>overview_rows()</code> for a logged-in user and counts the rows. No new queries or models.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-auth" class="spec-section">
+  <h2 class="h3">Login and Register</h2>
+  <p>The same centred card, with the brand mark on top, a line saying what the account is for, and Django's password rules shown as hints. The forms and views don't change.</p>
+  <div class="row g-3">
+    <div class="col-md-6">
+      <div class="frame">
+        <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/accounts/login/</span><span class="tpl">registration/login.html</span></div>
+        <div class="frame-body">
+          <div class="text-center mb-3"><span class="brand-mark" style="width:2.5rem;height:2.5rem;font-size:1.2rem;margin:0">◎</span></div>
+          <h1 class="h4 text-center">Log in</h1>
+          <p class="text-center text-body-secondary small">to see your assets</p>
+          <div class="mb-3"><label class="form-label">Username</label><input class="form-control" value="alex"></div>
+          <div class="mb-3"><label class="form-label">Password</label><input class="form-control" type="password" value="password"></div>
+          <button class="btn btn-primary w-100">Log in</button>
+          <p class="small text-center mt-3 mb-0">New here? <a href="#">Create an account</a> · or <a href="#p-demo">view the demo</a></p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="frame">
+        <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/accounts/register/</span><span class="tpl">accounts/register.html</span></div>
+        <div class="frame-body">
+          <h1 class="h4 text-center">Create an account</h1>
+          <p class="text-center text-body-secondary small">Free. Your assets are only visible to you.</p>
+          <div class="mb-3"><label class="form-label">Username</label><input class="form-control" value="alex"><div class="form-text">Letters, digits and @ . + - _ only.</div></div>
+          <div class="mb-3"><label class="form-label">Password</label><input class="form-control is-invalid" type="password" value="password"><div class="invalid-feedback d-block">This password is too common.</div></div>
+          <div class="mb-3"><label class="form-label">Password again</label><input class="form-control" type="password"></div>
+          <button class="btn btn-primary w-100">Create account</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><strong>Django:</strong> errors use Bootstrap's <code>is-invalid</code> and <code>invalid-feedback</code>, added in <code>partials/form_fields.html</code>. Every form gets this at once.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-assets" class="spec-section">
+  <h2 class="h3">My Assets</h2>
+  <p>The biggest change. Summary cards that double as filters <span class="rec">R4</span>, a filter bar <span class="rec">R1</span>, and a tighter table: the label sits under the address, the reason under the badge, and dates become "2 hours ago" <span class="rec">R6</span>. Changes show as counts of new and gone.</p>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/assets/?rating=&amp;kind=&amp;verified=&amp;q=</span><span class="tpl">exposure/asset_list.html</span></div>
+    <div class="frame-body">
+      <div class="page-header">
+        <div><h1 class="h3">My Assets</h1><div class="small text-body-secondary">7 assets · riskiest first</div></div>
+        <a class="btn btn-primary" href="#p-forms">Add Asset</a>
+      </div>
+
+      <div class="row g-2 mb-3">
+        <div class="col-6 col-md"><a class="stat" href="#p-assets"><div class="small text-body-secondary">All</div><div class="num">7</div></a></div>
+        <div class="col-6 col-md"><a class="stat" href="#p-assets"><div class="small"><span class="sev sev-critical">Critical</span></div><div class="num">1</div></a></div>
+        <div class="col-6 col-md"><a class="stat" href="#p-assets"><div class="small"><span class="sev sev-high">High</span></div><div class="num">1</div></a></div>
+        <div class="col-6 col-md"><a class="stat is-active" href="#p-assets"><div class="small"><span class="sev sev-medium">Medium</span></div><div class="num">1</div></a></div>
+        <div class="col-6 col-md"><a class="stat" href="#p-assets"><div class="small"><span class="sev sev-low">Low</span></div><div class="num">1</div></a></div>
+        <div class="col-6 col-md"><a class="stat" href="#p-assets"><div class="small"><span class="sev sev-none-seen">None seen</span></div><div class="num">1</div></a></div>
+        <div class="col-6 col-md"><a class="stat" href="#p-assets"><div class="small"><span class="sev sev-not-checked">Not checked</span></div><div class="num">2</div></a></div>
+      </div>
+
+      <form class="card card-body py-2 mb-3" onsubmit="return false">
+        <div class="row g-2 align-items-center">
+          <div class="col-md-4"><input class="form-control form-control-sm" type="search" placeholder="Search address, label or notes" aria-label="Search"></div>
+          <div class="col-6 col-md-2"><select class="form-select form-select-sm" aria-label="Type"><option>Any type</option><option>IP address</option><option>Domain</option></select></div>
+          <div class="col-6 col-md-2"><select class="form-select form-select-sm" aria-label="Ownership"><option>Any ownership</option><option>Verified</option><option>Not verified</option></select></div>
+          <div class="col-6 col-md-2"><div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="chg"><label class="form-check-label small" for="chg">Only with changes</label></div></div>
+          <div class="col-6 col-md-2 text-md-end"><button class="btn btn-sm btn-outline-primary">Filter</button> <a class="btn btn-sm btn-link" href="#p-assets">Clear</a></div>
+        </div>
+      </form>
+
+      <div class="table-responsive table-assets">
+        <table class="table align-middle mb-1">
+          <thead class="small text-body-secondary"><tr><th>Asset</th><th>Risk</th><th>Ownership</th><th>Last check</th><th>Changes</th><th></th></tr></thead>
+          <tbody>
+            <tr>
+              <td><a class="data fw-semibold" href="#p-asset">203.0.113.10</a><div class="small text-body-secondary">IP · SAMPLE DATA (made up)</div></td>
+              <td><span class="sev sev-critical">Critical</span><div class="small text-body-secondary mt-1">Actively exploited: CVE-2021-41773</div></td>
+              <td><span class="tag tag-unverified">NOT VERIFIED</span></td>
+              <td><span title="Dec. 4, 2026, 4:26 p.m.">1 day ago</span></td>
+              <td><span class="tag tag-new">+5</span> <span class="tag tag-gone">−1</span></td>
+              <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="#p-asset">Open</a></td>
+            </tr>
+            <tr>
+              <td><a class="data fw-semibold" href="#p-asset">shop.example.com</a><div class="small text-body-secondary">Domain · Online store</div></td>
+              <td><span class="sev sev-high">High</span><div class="small text-body-secondary mt-1">CVEs reported: 1, none known to be exploited</div></td>
+              <td><span class="tag tag-verified">VERIFIED</span></td>
+              <td><span title="Dec. 5, 2026, 2:26 p.m.">2 hours ago</span></td>
+              <td><span class="tag tag-new">+2</span></td>
+              <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="#p-asset">Open</a></td>
+            </tr>
+            <tr>
+              <td><a class="data fw-semibold" href="#p-asset">198.51.100.7</a><div class="small text-body-secondary">IP · Office VPN</div></td>
+              <td><span class="sev sev-medium">Medium</span><div class="small text-body-secondary mt-1">Risky ports open: 3389 (RDP)</div></td>
+              <td><span class="tag tag-verified">VERIFIED</span></td>
+              <td>1 day ago</td>
+              <td><span class="tag tag-new">+1</span></td>
+              <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="#p-asset">Open</a></td>
+            </tr>
+            <tr>
+              <td><a class="data fw-semibold" href="#p-asset">mail.example.net</a><div class="small text-body-secondary">Domain · Mail server</div></td>
+              <td><span class="sev sev-low">Low</span><div class="small text-body-secondary mt-1">Open ports or software, no CVEs reported</div></td>
+              <td><span class="tag tag-verified">VERIFIED</span></td>
+              <td>1 day ago</td>
+              <td class="small text-body-secondary">One check</td>
+              <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="#p-asset">Open</a></td>
+            </tr>
+            <tr>
+              <td><a class="data fw-semibold" href="#p-asset">192.0.2.99</a><div class="small text-body-secondary">IP · Home lab</div></td>
+              <td><span class="sev sev-none-seen">None seen</span><div class="small text-body-secondary mt-1">Nothing is known</div></td>
+              <td><span class="tag tag-verified">VERIFIED</span></td>
+              <td>1 day ago</td>
+              <td class="small text-body-secondary">One check</td>
+              <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="#p-asset">Open</a></td>
+            </tr>
+            <tr>
+              <td><a class="data fw-semibold" href="#p-verify">blog.example.org</a><div class="small text-body-secondary">Domain · Blog</div></td>
+              <td><span class="sev sev-not-checked">Not checked</span></td>
+              <td><span class="tag tag-unverified">NOT VERIFIED</span></td>
+              <td class="text-body-secondary">Never</td>
+              <td></td>
+              <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="#p-verify">Verify</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small text-body-secondary mb-0">Ratings are simple rules based on public data. "None seen" doesn't mean safe, and a CVE may already be patched.</p>
+    </div>
+  </div>
+  <div class="note"><strong>Django:</strong> the filter bar is a plain <code>&lt;form method="get"&gt;</code>, so filters live in the address and can be bookmarked. The <code>asset_list</code> view reads <code>request.GET</code> and filters the queryset by type, ownership and search. Ratings are worked out in Python, so it filters the rating and "only with changes" after <code>overview_rows()</code>. The summary counts come from the same rows.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-assets-phone" class="spec-section">
+  <h2 class="h3">My Assets on a phone <span class="rec">R8</span></h2>
+  <p>Today the table scrolls sideways on a phone, and the rating is off screen. Below 768 px wide the same rows show as cards instead.</p>
+  <div class="frame frame-phone">
+    <div class="frame-bar"><span class="url">/assets/</span></div>
+    <div class="frame-body p-3">
+      <div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h4 mb-0">My Assets</h1><a class="btn btn-sm btn-primary" href="#p-forms">Add</a></div>
+      <div class="card mb-2"><div class="card-body p-3 d-flex gap-3">
+        <span class="sev-bar" style="background:var(--sev-critical)"></span>
+        <div class="flex-grow-1">
+          <div class="d-flex justify-content-between"><a class="data fw-semibold" href="#p-asset">203.0.113.10</a><span class="sev sev-critical">Critical</span></div>
+          <div class="small text-body-secondary">SAMPLE DATA (made up)</div>
+          <div class="small mt-1">Actively exploited: CVE-2021-41773</div>
+          <div class="small text-body-secondary mt-1">1 day ago · <span class="tag tag-new">+5</span> <span class="tag tag-gone">−1</span></div>
+        </div>
+      </div></div>
+      <div class="card mb-2"><div class="card-body p-3 d-flex gap-3">
+        <span class="sev-bar" style="background:var(--sev-high)"></span>
+        <div class="flex-grow-1">
+          <div class="d-flex justify-content-between"><a class="data fw-semibold" href="#p-asset">shop.example.com</a><span class="sev sev-high">High</span></div>
+          <div class="small text-body-secondary">Online store</div>
+          <div class="small text-body-secondary mt-1">2 hours ago · <span class="tag tag-new">+2</span></div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+  <div class="note"><strong>Django:</strong> the template loops over <code>rows</code> twice, once for the table and once for the cards. CSS shows one or the other, with no JavaScript.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-assets-empty" class="spec-section">
+  <h2 class="h3">My Assets, empty <span class="rec">R5</span></h2>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/assets/</span><span class="tpl">asset_list.html {% empty %}</span></div>
+    <div class="frame-body">
+      <div class="page-header"><h1 class="h3">My Assets</h1></div>
+      <div class="empty">
+        <div class="h5 text-body">No assets yet</div>
+        <p>Add a server's public IPv4 address, or a domain you own. You'll verify it before the first check.</p>
+        <a class="btn btn-primary" href="#p-forms">Add your first asset</a>
+        <div class="small mt-3">Want to see it first? <a href="#p-demo">View the demo</a></div>
+      </div>
+      <p class="small text-body-secondary mt-3 mb-0">With filters on and no matches: "No assets match these filters. <a href="#p-assets">Clear filters</a>"</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-asset" class="spec-section">
+  <h2 class="h3">Asset page</h2>
+  <p>Today this page is one long column, and the answer to "is this bad?" is a small badge in a details list. Here the rating and its reason lead, the exploited CVEs come next, and the rest sits in tabs <span class="rec">R11</span>: findings grouped by address <span class="rec">R9</span>, changes as two columns, history newest first <span class="rec">R12</span>, and details.</p>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/assets/1/</span><span class="tpl">exposure/asset_detail.html</span></div>
+    <div class="frame-body">
+      <nav aria-label="breadcrumb" class="small mb-2"><ol class="breadcrumb mb-0"><li class="breadcrumb-item"><a href="#p-assets">My Assets</a></li><li class="breadcrumb-item active data">203.0.113.10</li></ol></nav>
+      <div class="page-header">
+        <div>
+          <h1 class="h3 data mb-1">203.0.113.10</h1>
+          <div class="d-flex flex-wrap gap-2 align-items-center small">
+            <span class="text-body-secondary">IP address · SAMPLE DATA (made up)</span>
+            <span class="tag tag-verified">VERIFIED</span>
+          </div>
+        </div>
+        <div class="d-flex gap-2">
+          <button class="btn btn-primary">Check now</button>
+          <a class="btn btn-outline-secondary" href="#p-forms">Edit</a>
+          <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteModal">Delete</button>
+        </div>
+      </div>
+
+      <div class="card mb-3" style="border-left:4px solid var(--sev-critical)">
+        <div class="card-body d-flex flex-wrap gap-4 align-items-center">
+          <div><div class="small text-body-secondary mb-1">Risk</div><span class="sev sev-critical" style="font-size:.95rem">Critical</span></div>
+          <div class="flex-grow-1"><div class="small text-body-secondary mb-1">Why</div>Actively exploited: <span class="data">CVE-2021-41773</span></div>
+          <div><div class="small text-body-secondary mb-1">Last check</div><span title="Dec. 4, 2026, 4:26 p.m.">1 day ago</span></div>
+          <div><div class="small text-body-secondary mb-1">Since the check before</div><span class="tag tag-new">+5 new</span> <span class="tag tag-gone">−1 gone</span></div>
+        </div>
+      </div>
+
+      <div class="alert alert-danger">
+        <div class="fw-semibold mb-1">Actively exploited</div>
+        <div><span class="data fw-semibold">CVE-2021-41773</span> · Apache HTTP Server Path Traversal Vulnerability · CISA due date Nov. 17, 2021 · <a class="alert-link" href="https://nvd.nist.gov/vuln/detail/CVE-2021-41773">NVD ↗</a> <span class="rec">R13</span></div>
+      </div>
+
+      <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#t-findings" type="button">Findings <span class="badge rounded-pill text-bg-light border">6</span></button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-changes" type="button">Changes <span class="badge rounded-pill text-bg-light border">6</span></button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-history" type="button">History</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-details" type="button">Details</button></li>
+      </ul>
+      <div class="tab-content">
+        <div class="tab-pane fade show active" id="t-findings">
+          <div class="card">
+            <div class="card-header bg-transparent d-flex justify-content-between"><span class="data fw-semibold">203.0.113.10</span><span class="small text-body-secondary">from the check 1 day ago</span></div>
+            <div class="card-body">
+              <div class="small text-body-secondary mb-1">Open ports</div>
+              <div class="mb-3">
+                <span class="port-chip"><span class="data">80</span><span class="text-body-secondary">HTTP</span></span>
+                <span class="port-chip"><span class="data">443</span><span class="text-body-secondary">HTTPS</span> <span class="tag tag-new">NEW</span></span>
+                <span class="port-chip risky"><span class="data">3389</span><span>RDP</span> <span class="tag tag-new">NEW</span></span>
+              </div>
+              <div class="small text-body-secondary mb-1">Software</div>
+              <div class="mb-3 data">cpe:/a:apache:http_server:2.4.49 <span class="tag tag-new">NEW</span></div>
+              <div class="small text-body-secondary mb-1">CVEs</div>
+              <table class="table table-sm mb-0">
+                <tbody>
+                  <tr class="table-danger"><td class="data">CVE-2021-41773</td><td><span class="tag tag-kev">EXPLOITED</span> <span class="tag tag-new">NEW</span></td><td class="text-end"><a href="#">NVD ↗</a></td></tr>
+                  <tr><td class="data">CVE-2021-44790</td><td><span class="tag tag-new">NEW</span></td><td class="text-end"><a href="#">NVD ↗</a></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <p class="small text-body-secondary mt-2 mb-0">A domain with several addresses gets one card per address. Shodan guesses CVEs from software versions, so a CVE may already be patched.</p>
+        </div>
+        <div class="tab-pane fade" id="t-changes">
+          <p class="small text-body-secondary">Compared with the check on Nov. 27, 2026. Something that came and went between the two checks isn't shown, and gone doesn't mean fixed.</p>
+          <div class="row g-3">
+            <div class="col-md-6"><div class="card h-100"><div class="card-header bg-transparent"><span class="tag tag-new">NEW</span> 5</div>
+              <ul class="list-group list-group-flush small">
+                <li class="list-group-item"><span class="data">CVE-2021-41773</span> <span class="tag tag-kev">EXPLOITED</span></li>
+                <li class="list-group-item"><span class="data">CVE-2021-44790</span></li>
+                <li class="list-group-item">Port <span class="data">443</span> HTTPS</li>
+                <li class="list-group-item">Port <span class="data">3389</span> RDP</li>
+                <li class="list-group-item">Software <span class="data">cpe:/a:apache:http_server:2.4.49</span></li>
+              </ul></div></div>
+            <div class="col-md-6"><div class="card h-100"><div class="card-header bg-transparent"><span class="tag tag-gone">GONE</span> 1</div>
+              <ul class="list-group list-group-flush small">
+                <li class="list-group-item">Port <span class="data">22</span> SSH</li>
+              </ul></div></div>
+          </div>
+        </div>
+        <div class="tab-pane fade" id="t-history">
+          <ul class="timeline">
+            <li><div class="d-flex gap-2 align-items-center"><strong>Dec. 4, 2026, 4:26 p.m.</strong> <span class="sev sev-critical">Critical</span></div><div class="small text-body-secondary">6 findings · latest</div></li>
+            <li><div class="d-flex gap-2 align-items-center"><strong>Nov. 27, 2026, 4:26 p.m.</strong> <span class="sev sev-low">Low</span></div><div class="small text-body-secondary">2 findings</div></li>
+          </ul>
+          <p class="small text-body-secondary mb-0">Newest first, and the rating each check had. Today the list has no set order (see R12).</p>
+        </div>
+        <div class="tab-pane fade" id="t-details">
+          <dl class="row mb-0">
+            <dt class="col-sm-3">Type</dt><dd class="col-sm-9">IP address</dd>
+            <dt class="col-sm-3">Label</dt><dd class="col-sm-9">SAMPLE DATA (made up)</dd>
+            <dt class="col-sm-3">Notes</dt><dd class="col-sm-9">Made-up findings for a demo. This is not a real server.</dd>
+            <dt class="col-sm-3">Added</dt><dd class="col-sm-9">Dec. 5, 2026, 4:26 p.m.</dd>
+            <dt class="col-sm-3">Verified</dt><dd class="col-sm-9">Dec. 2, 2026 · IPs stay verified for 30 days, until Jan. 1, 2027</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><strong>Django:</strong> tabs are Bootstrap's own (the JavaScript is already loaded), and all four are in the page, so it's still one request. Grouping by address is a loop in the view over the findings it already sorts. Per-check ratings call the existing <code>rate()</code> for each of the 10 checks shown.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-verify" class="spec-section">
+  <h2 class="h3">Verification</h2>
+  <p>Unverified assets get numbered steps with copy buttons <span class="rec">R7</span>. Check now still shows, greyed out, with the reason, so nobody wonders where it went.</p>
+  <div class="row g-3">
+    <div class="col-lg-6">
+      <div class="frame">
+        <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/assets/7/</span><span class="tpl">domain, not verified</span></div>
+        <div class="frame-body">
+          <div class="page-header mb-3">
+            <div><h1 class="h4 data mb-1">blog.example.org</h1><span class="tag tag-unverified">NOT VERIFIED</span></div>
+            <span class="d-inline-block" tabindex="0" title="Verify ownership first"><button class="btn btn-primary" disabled>Check now</button></span>
+          </div>
+          <div class="card">
+            <div class="card-body">
+              <h2 class="h6">Prove you own this domain</h2>
+              <div class="d-flex gap-3 mb-3"><span class="step-num">1</span><div class="flex-grow-1">Add this TXT record at your DNS provider:
+                <table class="table table-sm mt-2 mb-0">
+                  <tr><th class="small">Name</th><td class="data">_attack-surface.blog.example.org</td><td class="text-end"><button class="btn btn-sm btn-outline-secondary" data-copy="_attack-surface.blog.example.org">Copy</button></td></tr>
+                  <tr><th class="small">Type</th><td class="data">TXT</td><td></td></tr>
+                  <tr><th class="small">Value</th><td class="data text-break">-ypD_KALZRyEnNfChP1-5wg3KmzTnqjVtI3t5LR5r4U</td><td class="text-end"><button class="btn btn-sm btn-outline-secondary" data-copy="-ypD_KALZRyEnNfChP1-5wg3KmzTnqjVtI3t5LR5r4U">Copy</button></td></tr>
+                </table></div></div>
+              <div class="d-flex gap-3"><span class="step-num">2</span><div>Wait for it to publish, then <button class="btn btn-sm btn-primary ms-1">Verify</button></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-6">
+      <div class="frame">
+        <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/assets/8/verify-ip/</span><span class="tpl">IP, command shown</span></div>
+        <div class="frame-body">
+          <div class="page-header mb-3"><div><h1 class="h4 data mb-1">203.0.113.50</h1><span class="tag tag-unverified">NOT VERIFIED</span></div></div>
+          <div class="card">
+            <div class="card-body">
+              <h2 class="h6">Prove you control this IP address</h2>
+              <div class="d-flex gap-3 mb-3"><span class="step-num">1</span><div class="flex-grow-1">From a computer on that network, within <strong>15 minutes</strong>, run:
+                <div class="copy-wrap mt-2"><pre class="code"><code>curl -4 -d code=Xh3…9q https://asm.example.com/verify/</code></pre><button class="btn btn-sm btn-outline-secondary btn-copy" data-copy="curl -4 -d code=Xh3…9q https://asm.example.com/verify/">Copy</button></div>
+                <div class="small text-body-secondary mt-1">This code is shown once.</div></div></div>
+              <div class="d-flex gap-3"><span class="step-num">2</span><div>It should print "Verified". Then <a href="#p-asset">reload this asset</a>. Lasts 30 days.</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-forms" class="spec-section">
+  <h2 class="h3">Add and Edit</h2>
+  <p>A short line on what happens next, and on Edit, the address shown but locked, because it can't change.</p>
+  <div class="row g-3">
+    <div class="col-md-6">
+      <div class="frame">
+        <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/assets/new/</span><span class="tpl">exposure/asset_form.html</span></div>
+        <div class="frame-body">
+          <h1 class="h4">Add an asset</h1>
+          <p class="small text-body-secondary">Next you'll prove you control it. Nothing is checked until then.</p>
+          <div class="mb-3"><label class="form-label">IP address or domain</label><input class="form-control data is-invalid" value="192.168.1.10"><div class="invalid-feedback d-block">Enter a public IPv4 address.</div><div class="form-text">For example 203.0.113.10 or example.com. IPv4 only.</div></div>
+          <div class="mb-3"><label class="form-label">Label <span class="text-body-secondary small">optional</span></label><input class="form-control" placeholder="Home lab"></div>
+          <div class="mb-3"><label class="form-label">Notes <span class="text-body-secondary small">optional</span></label><textarea class="form-control" rows="2"></textarea></div>
+          <button class="btn btn-primary">Add asset</button> <a class="btn btn-link" href="#p-assets">Cancel</a>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="frame">
+        <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/assets/3/edit/</span><span class="tpl">asset_form.html (edit)</span></div>
+        <div class="frame-body">
+          <h1 class="h4">Edit asset</h1>
+          <div class="mb-3"><label class="form-label">Address</label><input class="form-control data" value="shop.example.com" disabled><div class="form-text">The address can't be changed. Delete the asset and add it again instead.</div></div>
+          <div class="mb-3"><label class="form-label">Label</label><input class="form-control" value="Online store"></div>
+          <div class="mb-3"><label class="form-label">Notes</label><textarea class="form-control" rows="2"></textarea></div>
+          <button class="btn btn-primary">Save</button> <a class="btn btn-link" href="#p-asset">Cancel</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><strong>Django:</strong> the locked address is a plain <code>&lt;input disabled&gt;</code> in the template, not a form field, so <code>AssetEditForm</code> still only accepts label and notes.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-delete" class="spec-section">
+  <h2 class="h3">Delete</h2>
+  <p>The same modal as today (<code>partials/delete_modal.html</code>), with what will be lost spelled out.</p>
+  <div class="frame" style="max-width:520px">
+    <div class="frame-body">
+      <div class="modal-content border rounded">
+        <div class="modal-header"><h2 class="modal-title h5">Delete <span class="data">shop.example.com</span>?</h2></div>
+        <div class="modal-body">This permanently deletes the asset, its <strong>2 checks</strong> and their findings. If you add it again, you'll need to verify it again.</div>
+        <div class="modal-footer"><button class="btn btn-outline-secondary">Cancel</button><button class="btn btn-danger">Delete</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-token" class="spec-section">
+  <h2 class="h3">API Token</h2>
+  <p>Today this page is two lines and a button. Here it's a card with clear states, and the new token has a copy button and a warning that it's shown once.</p>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/accounts/token/</span><span class="tpl">accounts/token.html</span></div>
+    <div class="frame-body">
+      <div class="page-header"><div><h1 class="h3">API Token</h1><div class="small text-body-secondary">For scripts and the MCP server. It can see, add, edit, check and delete your assets.</div></div></div>
+      <div class="row g-3">
+        <div class="col-lg-7">
+          <div class="card mb-3" style="border-color:var(--sev-none)">
+            <div class="card-body">
+              <div class="fw-semibold mb-2">Your new token</div>
+              <div class="copy-wrap mb-2"><pre class="code"><code>9f2c…made-up…41ab</code></pre><button class="btn btn-sm btn-outline-secondary btn-copy" data-copy="made-up">Copy</button></div>
+              <div class="small" style="color:var(--sev-high)">Copy it now. It won't be shown again.</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <div><div class="fw-semibold">You have a token</div><div class="small text-body-secondary">Replacing it stops the old one from working.</div></div>
+              <div class="d-flex gap-2"><button class="btn btn-outline-primary">Replace token</button><button class="btn btn-outline-danger">Delete token</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="card h-100"><div class="card-body small">
+            <div class="fw-semibold mb-2">Use it with</div>
+            <p class="mb-2"><strong>curl:</strong> <span class="data">-H "Authorization: Token …"</span></p>
+            <p class="mb-2"><strong>MCP server:</strong> put it in <span class="data">.env</span> as <span class="data">ATTACKSURFACE_API_TOKEN</span>.</p>
+            <a href="#p-api">API help →</a>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-api" class="spec-section">
+  <h2 class="h3">API help</h2>
+  <p>Coloured method labels, a table of contents on the side, and copy buttons on the examples. The content stays the same.</p>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/api/docs/</span><span class="tpl">exposure/api_docs.html</span></div>
+    <div class="frame-body">
+      <div class="row g-4">
+        <div class="col-md-3 small">
+          <div class="eyebrow mb-2">On this page</div>
+          <nav class="nav flex-column"><a class="nav-link px-0 py-1" href="#">Getting started</a><a class="nav-link px-0 py-1" href="#">Endpoints</a><a class="nav-link px-0 py-1" href="#">Examples</a><a class="nav-link px-0 py-1" href="#">Errors</a></nav>
+        </div>
+        <div class="col-md-9">
+          <h1 class="h3">Using the API</h1>
+          <p>The API answers in JSON and shows only your own assets. Every request needs your <a href="#p-token">API token</a>.</p>
+          <div class="copy-wrap mb-3"><pre class="code"><code>curl -H "Authorization: Token YOUR_TOKEN" http://127.0.0.1:8000/api/assets/</code></pre><button class="btn btn-sm btn-outline-secondary btn-copy" data-copy='curl -H "Authorization: Token YOUR_TOKEN" http://127.0.0.1:8000/api/assets/'>Copy</button></div>
+          <table class="table table-sm align-middle">
+            <thead class="small text-body-secondary"><tr><th style="width:5rem">Method</th><th>Address</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><span class="tag" style="background:var(--sev-low-bg);color:var(--sev-low)">GET</span></td><td class="data">/api/assets/</td><td>Lists your assets</td></tr>
+              <tr><td><span class="tag" style="background:var(--sev-none-bg);color:var(--sev-none)">POST</span></td><td class="data">/api/assets/</td><td>Adds an asset</td></tr>
+              <tr><td><span class="tag" style="background:var(--sev-medium-bg);color:var(--sev-medium)">PUT</span></td><td class="data">/api/assets/&lt;id&gt;/</td><td>Replaces the label and notes</td></tr>
+              <tr><td><span class="tag" style="background:var(--sev-critical-bg);color:var(--sev-critical)">DELETE</span></td><td class="data">/api/assets/&lt;id&gt;/</td><td>Deletes an asset and its checks</td></tr>
+              <tr><td colspan="3" class="small text-body-secondary">… the other five endpoints, as today</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-demo" class="spec-section">
+  <h2 class="h3">Demo</h2>
+  <p>A striped banner that can't be mistaken for a real account, and greyed-out buttons that say why when you point at them.</p>
+  <div class="frame">
+    <div class="frame-bar"><span class="dots"><span></span><span></span><span></span></span><span class="url">/demo/</span><span class="tpl">asset_list.html (demo) + partials/demo_banner.html</span></div>
+    <div class="frame-body">
+      <div class="demo-banner rounded p-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div><strong>Demo:</strong> this data is made up, and nothing here can be changed.</div>
+        <a class="btn btn-sm btn-primary" href="#p-auth">Create an account</a>
+      </div>
+      <div class="page-header">
+        <h1 class="h3">Demo Assets</h1>
+        <span class="d-inline-block" tabindex="0" title="Not available in the demo"><button class="btn btn-primary" disabled>Add Asset</button></span>
+      </div>
+      <table class="table align-middle mb-0">
+        <tbody><tr>
+          <td><a class="data fw-semibold" href="#p-asset">203.0.113.10</a><div class="small text-body-secondary">IP · SAMPLE DATA (made up)</div></td>
+          <td><span class="sev sev-critical">Critical</span></td>
+          <td>1 day ago</td><td><span class="tag tag-new">+5</span> <span class="tag tag-gone">−1</span></td>
+        </tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="p-errors" class="spec-section">
+  <h2 class="h3">Error pages <span class="rec">R14</span></h2>
+  <p>With debug off, Django shows a bare white "Not Found" page today. A 404 page in the app's style is common, since "not yours" deliberately looks the same as "doesn't exist".</p>
+  <div class="row g-3">
+    <div class="col-md-6"><div class="frame"><div class="frame-bar"><span class="url">/assets/9999/</span><span class="tpl">templates/404.html</span></div>
+      <div class="frame-body text-center py-5"><div class="display-5 fw-bold" style="color:var(--asm-primary)">404</div><div class="h5">Not found</div><p class="text-body-secondary small">This page doesn't exist, or it isn't yours.</p><a class="btn btn-outline-primary btn-sm" href="#p-assets">Back to My Assets</a></div></div></div>
+    <div class="col-md-6"><div class="frame"><div class="frame-bar"><span class="url">(server error)</span><span class="tpl">templates/500.html</span></div>
+      <div class="frame-body text-center py-5"><div class="display-5 fw-bold" style="color:var(--sev-high)">500</div><div class="h5">Something went wrong</div><p class="text-body-secondary small">Nothing was changed. Please try again.</p></div></div></div>
+  </div>
+  <div class="note"><strong>Django:</strong> files named <code>404.html</code> and <code>500.html</code> in <code>templates/</code> are used automatically when debug is off. <code>500.html</code> must not use the base template's context, so it's a small standalone page.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="recs" class="spec-section">
+  <h2 class="h3">Recommendations</h2>
+  <p>Everything marked <span class="rec">R</span> above. <strong>Recommended</strong> ones are small and fit the app as it is. <strong>Optional</strong> ones are nice but add code to explain and test.</p>
+  <div class="table-responsive">
+  <table class="table align-middle small">
+    <thead><tr><th>#</th><th>What</th><th>Why</th><th>Django work</th><th>Size</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><span class="rec">R1</span></td><td>Filters on My Assets: search, type, ownership, only with changes</td><td>Find things once there are more than a handful of assets</td><td>GET form; <code>asset_list</code> filters by <code>request.GET</code></td><td>M</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R2</span></td><td>Active page in the nav, account menu</td><td>Shows where you are</td><td><code>base.html</code> only</td><td>S</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R3</span></td><td>Logged-in home as a summary</td><td>Answers "what needs attention?" on arrival</td><td><code>home</code> view reuses <code>overview_rows()</code></td><td>S</td><td><span class="badge text-bg-secondary">Optional</span></td></tr>
+      <tr><td><span class="rec">R4</span></td><td>Rating summary cards that filter</td><td>The scale at a glance; one click to filter</td><td>Counts from the same rows; links like <code>?rating=Critical</code></td><td>S</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R5</span></td><td>Empty states with a next step</td><td>A new user knows what to do</td><td>Template only</td><td>S</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R6</span></td><td>"2 hours ago" with the full date on hover</td><td>Faster to read; the date is still there</td><td>Add <code>django.contrib.humanize</code>; <code>|naturaltime</code></td><td>S</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R7</span></td><td>Copy buttons for the TXT record, command and token</td><td>Fewer typing mistakes</td><td>One small script in <code>static/</code></td><td>S</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R8</span></td><td>Cards instead of the table on phones</td><td>The rating is off screen today</td><td>Template + CSS, no JavaScript</td><td>S</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R9</span></td><td>Findings grouped by address; ports as chips</td><td>Domains with several addresses are easier to read</td><td>Group in the view; template loop</td><td>M</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R10</span></td><td>KEV size and newest entry in the footer</td><td>Shows how fresh the exploited data is</td><td>A context processor, or the views that need it. No migration</td><td>S</td><td><span class="badge text-bg-secondary">Optional</span></td></tr>
+      <tr><td><span class="rec">R11</span></td><td>Tabs on the asset page</td><td>Rating and exploited CVEs stay on top</td><td>Bootstrap tabs; same view</td><td>S</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R12</span></td><td><strong>Bug:</strong> history newest first, with each check's rating</td><td>Today it has no order, and after 10 checks shows the oldest ten</td><td>Add <code>.order_by("-taken_at")</code>; <code>rate()</code> per check; a test</td><td>S</td><td><span class="badge text-bg-danger">Fix</span></td></tr>
+      <tr><td><span class="rec">R13</span></td><td>Links from each CVE to its NVD page</td><td>One click to read about it</td><td>Template only; external link</td><td>S</td><td><span class="badge text-bg-secondary">Optional</span></td></tr>
+      <tr><td><span class="rec">R14</span></td><td>404 and 500 pages in the app's style</td><td>Matters once it's on a dev box with debug off</td><td><code>templates/404.html</code>, <code>500.html</code></td><td>S</td><td><span class="badge text-bg-success">Recommended</span></td></tr>
+      <tr><td><span class="rec">R15</span></td><td>Light and dark mode switch</td><td>This specimen has one; Bootstrap 5.3 supports it</td><td><code>data-bs-theme</code> + a few lines of script; remembered in the browser</td><td>S</td><td><span class="badge text-bg-secondary">Optional</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="small text-body-secondary">Left out on purpose: "Check all", scheduled checks and CSV export. They change behaviour, not just the look, and would each need their own review.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="django" class="spec-section">
+  <h2 class="h3">How it fits Django</h2>
+  <div class="row g-3">
+    <div class="col-md-6">
+      <div class="card h-100"><div class="card-body">
+        <h3 class="h6">No new tools</h3>
+        <ul class="small mb-0">
+          <li>Still Bootstrap 5.3.3 from the CDN. No npm, Sass or build step.</li>
+          <li>One CSS file, <code>static/css/theme.css</code>, which only sets Bootstrap variables and adds the small classes shown here.</li>
+          <li>One small script, <code>static/js/app.js</code>, for copy buttons (and the dark mode switch, if wanted).</li>
+          <li>Loaded in <code>base.html</code> with <code>{% load static %}</code> and <code>{% static 'css/theme.css' %}</code>.</li>
+          <li>Settings: <code>STATICFILES_DIRS = [BASE_DIR / "static"]</code>. On the dev box, <code>collectstatic</code> plus WhiteNoise or the web server serves it.</li>
+        </ul>
+      </div></div>
+    </div>
+    <div class="col-md-6">
+      <div class="card h-100"><div class="card-body">
+        <h3 class="h6">Shared pieces become partials</h3>
+        <ul class="small mb-0">
+          <li><code>partials/page_header.html</code>: title, line under it, buttons</li>
+          <li><code>exposure/partials/rating_badge.html</code>: one line with <code>|slugify</code></li>
+          <li><code>exposure/partials/verified_badge.html</code>: the two tags</li>
+          <li><code>exposure/partials/asset_row.html</code> and <code>asset_card.html</code>: table row and phone card</li>
+          <li><code>partials/copy_button.html</code>, <code>partials/empty_state.html</code></li>
+          <li><code>partials/form_fields.html</code>: adds <code>is-invalid</code> to fields with errors</li>
+        </ul>
+      </div></div>
+    </div>
+    <div class="col-12">
+      <div class="note">Views keep doing the work, templates only display, and every change is testable with Django's test client, as now. Filters are GET forms, so the address shows what's filtered.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="steps" class="spec-section mb-5">
+  <h2 class="h3">Suggested steps</h2>
+  <ol>
+    <li><strong>Fix R12</strong> (history order) on its own, with a test.</li>
+    <li><strong>Theme and shell:</strong> <code>theme.css</code>, static setup, <code>base.html</code>, badges, messages, forms (R2, R6, R15 if wanted).</li>
+    <li><strong>My Assets:</strong> summary cards, filters, table, phone cards, empty states (R1, R4, R5, R8).</li>
+    <li><strong>Asset page:</strong> header, tabs, grouped findings, verification steps, copy buttons (R7, R9, R11, R13).</li>
+    <li><strong>Everything else:</strong> home, login and register, token, API help, demo, error pages (R3, R10, R14).</li>
+  </ol>
+  <p class="small text-body-secondary mb-0">Each step: screenshots before and after, the existing tests still passing, and new tests for anything that changes what a view does (filters, summary counts, history order).</p>
+</section>
+
+</main>
+</div>
+</div>
+
+<!-- Delete modal for the asset page mock-up -->
+<div class="modal fade" id="deleteModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h2 class="modal-title h5">Delete <span class="data">203.0.113.10</span>?</h2><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">This permanently deletes the asset, its 2 checks and their findings. (Specimen only: nothing is deleted.)</div>
+  <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger" data-bs-dismiss="modal">Delete</button></div>
+</div></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+        integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<script>
+// Specimen: light and dark switch
+document.querySelectorAll("[data-mode]").forEach(function (button) {
+  button.addEventListener("click", function () {
+    document.documentElement.setAttribute("data-bs-theme", button.dataset.mode);
+    document.querySelectorAll("[data-mode]").forEach(function (b) { b.classList.toggle("active", b === button); });
+  });
+});
+// Copy buttons: this is all static/js/app.js would need
+document.querySelectorAll("[data-copy]").forEach(function (button) {
+  button.addEventListener("click", function () {
+    navigator.clipboard.writeText(button.dataset.copy).then(function () {
+      var old = button.textContent;
+      button.textContent = "Copied";
+      setTimeout(function () { button.textContent = old; }, 1500);
+    });
+  });
+});
+</script>
+</body>
+</html>
