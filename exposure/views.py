@@ -22,7 +22,7 @@ from .forms import AssetEditForm, AssetForm
 from .models import IP_VERIFIED_FOR, Asset, Finding, generate_token
 from .ports import is_risky, service_name
 from .ratings import RATINGS, rate
-from .sample import demo_asset, demo_user, kev_is_loaded, load_sample
+from .sample import SAMPLES, demo_asset, demo_assets, demo_user, kev_is_loaded, load_sample
 from .verification import (
     CODE_LIFETIME,
     TXT_PREFIX,
@@ -188,9 +188,9 @@ def matches(row, filters):
     return True
 
 
-@login_required
-def asset_list(request):
-    all_rows = overview_rows(Asset.objects.filter(owner=request.user))
+def overview_page(request, assets, extra):
+    """Render the overview of some assets, with the summary and filters."""
+    all_rows = overview_rows(assets)
     filters = read_filters(request.GET)
     rows = [row for row in all_rows if matches(row, filters)]
     # The summary always counts every asset, so it doesn't change with the filters
@@ -204,8 +204,15 @@ def asset_list(request):
         "filters": filters,
         "filtered": any(filters.values()),
         "kinds": Asset.Kind.choices,
+        **extra,
     }
     return render(request, "exposure/asset_list.html", context)
+
+
+@login_required
+def asset_list(request):
+    assets = Asset.objects.filter(owner=request.user)
+    return overview_page(request, assets, {"list_url": reverse("asset_list")})
 
 
 @login_required
@@ -356,7 +363,9 @@ def api_docs(request):
 def demo_start(request):
     """Load the demo's data if it is missing or old, then show it."""
     asset = demo_asset()
-    if asset is None or asset.created_at < timezone.now() - DEMO_LIFETIME:
+    old = asset is None or asset.created_at < timezone.now() - DEMO_LIFETIME
+    # A different count means an older version of the sample, or one was deleted
+    if old or demo_assets().count() != len(SAMPLES):
         try:
             load_sample(demo_user())
         except (IntegrityError, OperationalError):
@@ -369,22 +378,21 @@ def demo_start(request):
 
 def demo(request):
     """The overview, for visitors who aren't logged in. Nothing can be changed."""
-    asset = demo_asset()
-    if asset is None:
+    if demo_asset() is None:
         return redirect("home")
-    context = {
-        "rows": overview_rows([asset]),
-        "demo": True,
-        "kev_missing": not kev_is_loaded(),
-    }
-    return render(request, "exposure/asset_list.html", context)
+    extra = {"demo": True, "kev_missing": not kev_is_loaded(), "list_url": reverse("demo")}
+    return overview_page(request, demo_assets(), extra)
 
 
-def demo_detail(request):
-    """The sample asset's page. Nothing can be changed."""
-    asset = demo_asset()
-    if asset is None:
+def demo_detail(request, pk):
+    """A sample asset's page. Nothing can be changed."""
+    if demo_asset() is None:
         return redirect("home")
+    # Only the demo's samples. Anything else, such as a link from before the
+    # demo was reloaded, goes back to the demo's list
+    asset = demo_assets().filter(pk=pk).first()
+    if asset is None:
+        return redirect("demo")
     context = {
         **asset_context(asset),
         "demo": True,

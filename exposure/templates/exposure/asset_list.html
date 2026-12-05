@@ -7,7 +7,7 @@
 <div class="page-header">
     <div>
         <h1 class="h3">{% if demo %}Demo Assets{% else %}My Assets{% endif %}</h1>
-        {% if not demo and total %}
+        {% if total %}
             <div class="small text-body-secondary">
                 {% if filtered %}Showing {{ rows|length }} of {{ total }}{% else %}{{ total }} asset{{ total|pluralize }}{% endif %} &middot; riskiest first
             </div>
@@ -20,18 +20,18 @@
     {% endif %}
 </div>
 
-{% if not demo and total %}
+{% if total %}
     {# Summary: each card is also a link that filters by that rating #}
     <div class="row g-2 mb-3">
         <div class="col-6 col-md">
-            <a class="stat{% if not filters.rating %} is-active{% endif %}" href="{% url 'asset_list' %}">
+            <a class="stat{% if not filters.rating %} is-active{% endif %}" href="{{ list_url }}">
                 <div class="small text-body-secondary">All</div>
                 <div class="num">{{ total }}</div>
             </a>
         </div>
         {% for rating, count in counts %}
             <div class="col-6 col-md">
-                <a class="stat{% if filters.rating == rating %} is-active{% endif %}" href="{% url 'asset_list' %}?rating={{ rating|urlencode }}">
+                <a class="stat{% if filters.rating == rating %} is-active{% endif %}" href="{{ list_url }}?rating={{ rating|urlencode }}">
                     <div class="small">{% include "exposure/partials/rating_badge.html" %}</div>
                     <div class="num">{{ count }}</div>
                 </a>
@@ -69,7 +69,7 @@
             </div>
             <div class="col-6 col-md-2 text-md-end">
                 <button type="submit" class="btn btn-sm btn-outline-primary">Filter</button>
-                {% if filtered %}<a class="btn btn-sm btn-link" href="{% url 'asset_list' %}">Clear</a>{% endif %}
+                {% if filtered %}<a class="btn btn-sm btn-link" href="{{ list_url }}">Clear</a>{% endif %}
             </div>
         </div>
     </form>
@@ -86,7 +86,7 @@
                 {% for row in rows %}{% with asset=row.asset rating=row.rating %}
                     <tr>
                         <td>
-                            <a class="data fw-semibold" href="{% if demo %}{% url 'demo_detail' %}{% else %}{% url 'asset_detail' asset.pk %}{% endif %}">{{ asset.value }}</a>
+                            <a class="data fw-semibold" href="{% if demo %}{% url 'demo_detail' asset.pk %}{% else %}{% url 'asset_detail' asset.pk %}{% endif %}">{{ asset.value }}</a>
                             <div class="small text-body-secondary">{{ asset.get_kind_display }}{% if asset.label %} &middot; {{ asset.label }}{% endif %}</div>
                         </td>
                         <td>{% include "exposure/partials/rating_badge.html" %}<div class="small text-body-secondary mt-1">{{ row.reason }}</div></td>
@@ -112,7 +112,7 @@
                     <span class="sev-bar bar-{{ rating|slugify }}"></span>
                     <div class="flex-grow-1 min-w-0">
                         <div class="d-flex justify-content-between gap-2">
-                            <a class="data fw-semibold text-break" href="{% if demo %}{% url 'demo_detail' %}{% else %}{% url 'asset_detail' asset.pk %}{% endif %}">{{ asset.value }}</a>
+                            <a class="data fw-semibold text-break" href="{% if demo %}{% url 'demo_detail' asset.pk %}{% else %}{% url 'asset_detail' asset.pk %}{% endif %}">{{ asset.value }}</a>
                             {% include "exposure/partials/rating_badge.html" %}
                         </div>
                         <div class="small text-body-secondary">{{ asset.get_kind_display }}{% if asset.label %} &middot; {{ asset.label }}{% endif %} &middot; {% include "exposure/partials/verified_badge.html" %}</div>
@@ -130,7 +130,7 @@
 {% elif filtered %}
     <div class="empty">
         <div class="h5 text-body">No assets match these filters</div>
-        <a class="btn btn-outline-primary" href="{% url 'asset_list' %}">Clear filters</a>
+        <a class="btn btn-outline-primary" href="{{ list_url }}">Clear filters</a>
     </div>
 {% else %}
     <div class="empty">

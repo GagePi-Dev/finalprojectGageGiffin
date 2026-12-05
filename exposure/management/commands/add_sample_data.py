@@ -5,17 +5,24 @@
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
-from exposure.models import Asset
-from exposure.sample import ADDRESS, LABEL, kev_is_loaded, load_sample
+from exposure.sample import (
+    LABEL,
+    SAMPLES,
+    is_sample,
+    is_sample_address,
+    kev_is_loaded,
+    load_sample,
+    samples_of,
+)
 
 
 class Command(BaseCommand):
-    help = "Add (or replace) a made-up sample asset for a demo."
+    help = "Add (or replace) made-up sample assets for a demo."
 
     def add_arguments(self, parser):
         parser.add_argument("username")
         parser.add_argument(
-            "--remove", action="store_true", help="Delete the sample asset instead."
+            "--remove", action="store_true", help="Delete the sample assets instead."
         )
 
     def handle(self, *args, **options):
@@ -24,18 +31,20 @@ class Command(BaseCommand):
         if user is None:
             raise CommandError(f"There is no user named {username}.")
 
-        old = Asset.objects.filter(owner=user, value=ADDRESS).first()
-        if old and old.label != LABEL:
-            raise CommandError(f"{ADDRESS} exists but isn't the sample. Nothing was changed.")
+        # Never replace a real asset that happens to use a sample's address
+        # Compared ignoring capitals, like the database's one-address-per-user rule
+        for asset in user.assets.all():
+            if is_sample_address(asset.value) and not is_sample(asset):
+                raise CommandError(f"{asset.value} exists but isn't a sample. Nothing was changed.")
 
         if options["remove"]:
-            if old is None:
-                raise CommandError(f"{username} has no sample asset.")
-            old.delete()
-            self.stdout.write("Removed the sample asset.")
+            removed, details = samples_of(user).delete()
+            if not removed:
+                raise CommandError(f"{username} has no sample assets.")
+            self.stdout.write("Removed the sample assets.")
             return
 
         if not kev_is_loaded():
             raise CommandError("The KEV list isn't loaded. Run update_kev first.")
         load_sample(user)
-        self.stdout.write(f"Added the sample asset {ADDRESS} for {username}.")
+        self.stdout.write(f"Added {len(SAMPLES)} sample assets for {username}, labelled \"{LABEL}\".")

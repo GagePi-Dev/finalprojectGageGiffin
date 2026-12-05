@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from .clients import ClientError, fetch_internetdb
 from .models import Asset, Finding, Snapshot
+from .sample import is_sample_address
 from .verification import is_public
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,9 @@ def check_asset(asset):
 
     created is False if a recent snapshot was reused. Like get_or_create().
     """
+    # By address, so renaming a sample doesn't make it checkable
+    if is_sample_address(asset.value):
+        raise CheckError("Sample data is made up, so it can't be checked.")
     if not asset.is_verified:
         raise CheckError("Verify that you control this asset first.")
 

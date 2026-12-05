@@ -2,6 +2,7 @@
 # Gage Giffin
 # Final Project
 
+import ipaddress
 import json
 from datetime import date, timedelta
 from io import StringIO
@@ -37,7 +38,7 @@ from .forms import AssetEditForm, AssetForm
 from .models import CVE, Asset, Finding, Snapshot
 from .ports import RISKY_PORTS, SERVICES, is_risky, service_name
 from .ratings import rate
-from .sample import DEMO_USERNAME, demo_asset
+from .sample import DEMO_USERNAME, LABEL, SAMPLES, demo_asset, demo_assets, is_sample
 from .verification import (
     MAX_NAMESERVERS,
     VerificationError,
@@ -1568,7 +1569,7 @@ class SampleDataTests(TestCase):
         self.run_command("gage")
         self.run_command("gage")
         self.assertEqual(self.sample().snapshots.count(), 2)
-        self.assertEqual(Asset.objects.count(), 1)
+        self.assertEqual(Asset.objects.count(), len(SAMPLES))
 
     def test_remove_deletes_only_the_sample(self):
         other = User.objects.create_user("other")
@@ -1576,9 +1577,62 @@ class SampleDataTests(TestCase):
         self.run_command("other")
         Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8")
         self.run_command("gage", "--remove")
-        left = set(Asset.objects.values_list("owner__username", "value"))
-        self.assertEqual(left, {("gage", "8.8.8.8"), ("other", "203.0.113.10")})
-        self.assertEqual(other.assets.get().snapshots.count(), 2)
+        self.assertEqual(
+            list(self.user.assets.values_list("value", flat=True)), ["8.8.8.8"]
+        )
+        self.assertEqual(other.assets.count(), len(SAMPLES))
+        self.assertEqual(other.assets.get(value="203.0.113.10").snapshots.count(), 2)
+
+    def test_every_sample_is_labelled_and_reserved(self):
+        self.run_command("gage")
+        for asset in self.user.assets.all():
+            with self.subTest(asset=asset.value):
+                self.assertTrue(asset.label.endswith(LABEL))
+                if asset.kind == Asset.Kind.DOMAIN:
+                    self.assertTrue(asset.value.endswith(".example"))
+                ips = {asset.value} if asset.kind == Asset.Kind.IP else set()
+                ips |= set(Finding.objects.filter(snapshot__asset=asset).values_list("ip", flat=True))
+                documentation = [
+                    ipaddress.ip_network(net)
+                    for net in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+                ]
+                for ip in ips:
+                    address = ipaddress.ip_address(ip)
+                    self.assertTrue(any(address in net for net in documentation), ip)
+
+    def test_check_now_refuses_a_renamed_sample(self):
+        self.run_command("gage")
+        shop = self.user.assets.get(value="shop.example")
+        self.client.force_login(self.user)
+        self.client.post(reverse("asset_edit", args=[shop.pk]), {"label": "Mine", "notes": ""})
+        shop.refresh_from_db()
+        self.assertEqual(shop.label, "Mine")
+        self.assertTrue(shop.is_verified)
+        with patch("exposure.checks.dns.resolver.resolve") as resolve, patch(
+            "exposure.checks.fetch_internetdb"
+        ) as fetch:
+            with self.assertRaisesMessage(CheckError, "Sample data is made up"):
+                check_asset(shop)
+        resolve.assert_not_called()
+        fetch.assert_not_called()
+
+    def test_a_sample_label_on_a_real_address_changes_nothing(self):
+        real = [
+            Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8", label=f"Mine {LABEL}"),
+            Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="1.1.1.1", label="lab: sample data (made up)"),
+        ]
+        Snapshot.objects.create(asset=real[0])
+        self.run_command("gage")
+        self.run_command("gage", "--remove")
+        self.assertEqual(set(self.user.assets.values_list("value", flat=True)), {"8.8.8.8", "1.1.1.1"})
+        self.assertEqual(real[0].snapshots.count(), 1)
+        self.assertFalse(is_sample(real[0]))
+
+    def test_capitals_in_a_real_address_are_refused_cleanly(self):
+        Asset.objects.create(owner=self.user, kind=Asset.Kind.DOMAIN, value="MAIL.EXAMPLE", label="mine")
+        with self.assertRaisesMessage(CommandError, "MAIL.EXAMPLE exists but isn't a sample"):
+            self.run_command("gage")
+        self.assertEqual(Asset.objects.get().label, "mine")
 
     def test_running_it_leaves_other_assets_alone(self):
         asset = Asset.objects.create(
@@ -1589,13 +1643,14 @@ class SampleDataTests(TestCase):
         self.assertEqual(asset.snapshots.count(), 1)
 
     def test_same_address_without_the_label_is_left_alone(self):
-        Asset.objects.create(
-            owner=self.user, kind=Asset.Kind.IP, value="203.0.113.10", label="mine"
-        )
-        for args in (("gage",), ("gage", "--remove")):
-            with self.assertRaises(CommandError):
-                self.run_command(*args)
-        self.assertEqual(self.sample().label, "mine")
+        for value in ("203.0.113.10", "mail.example"):
+            with self.subTest(value=value):
+                Asset.objects.all().delete()
+                Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value=value, label="mine")
+                for args in (("gage",), ("gage", "--remove")):
+                    with self.assertRaises(CommandError):
+                        self.run_command(*args)
+                self.assertEqual(Asset.objects.get().label, "mine")
 
     def test_problems_change_nothing(self):
         for args in (("nobody",), ("gage", "--remove")):
@@ -1613,6 +1668,8 @@ class SampleDataTests(TestCase):
             with self.assertRaises(RuntimeError):
                 self.run_command("gage")
         self.assertEqual(self.sample().snapshots.first().findings.count(), 6)
+        self.assertEqual(Asset.objects.count(), len(SAMPLES))
+        self.assertTrue(all(is_sample(asset) for asset in Asset.objects.all()))
 
 
 class DemoTests(TestCase):
@@ -1648,7 +1705,15 @@ class DemoTests(TestCase):
         Asset.objects.update(created_at=timezone.now() - timedelta(days=2))
         self.start()
         self.assertNotEqual(demo_asset().pk, first)
-        self.assertEqual(Asset.objects.count(), 1)
+        self.assertEqual(Asset.objects.count(), len(SAMPLES))
+
+    def test_missing_samples_are_reloaded(self):
+        self.start()
+        first = demo_asset().pk
+        demo_assets().exclude(pk=first).first().delete()
+        self.start()
+        self.assertNotEqual(demo_asset().pk, first)
+        self.assertEqual(demo_assets().count(), len(SAMPLES))
 
     def test_two_visitors_at_once(self):
         # The other visitor's copy may or may not be saved when this one fails
@@ -1670,28 +1735,29 @@ class DemoTests(TestCase):
                 self.assertContains(response, "203.0.113.10")
 
     def test_pages_go_home_if_nothing_is_loaded(self):
-        for name in ("demo", "demo_detail"):
-            self.assertRedirects(self.client.get(reverse(name)), reverse("home"))
+        for url in (reverse("demo"), reverse("demo_detail", args=[1])):
+            self.assertRedirects(self.client.get(url), reverse("home"))
         self.assertFalse(Asset.objects.exists())
 
     def test_pages_have_greyed_out_buttons_and_no_way_to_change_anything(self):
         self.start()
-        overview = self.client.get(reverse("demo"))
-        detail = self.client.get(reverse("demo_detail"))
-        for response, labels in (
-            (overview, ("Add Asset",)),
-            (detail, ("Edit", "Delete", "Check now")),
-        ):
+        pages = [(self.client.get(reverse("demo")), ("Add Asset",))]
+        for asset in demo_assets():
+            detail = self.client.get(reverse("demo_detail", args=[asset.pk]))
+            self.assertNotContains(detail, "Start verification")
+            pages.append((detail, ("Edit", "Delete", "Check now")))
+        self.assertEqual(len(pages), 1 + len(SAMPLES))
+        for response, labels in pages:
             for label in labels:
                 self.assertContains(
                     response,
                     f'<button type="button" class="btn btn-secondary" disabled>{label}</button>',
                     html=True,
                 )
-            # The only form is the menu's, and visitors don't have that one
-            self.assertNotContains(response, "<form")
-            self.assertNotContains(response, "/assets/")
-        self.assertNotContains(detail, "Start verification")
+            # The filters are a GET form. Nothing can be sent that changes data
+            self.assertNotContains(response, 'method="post"')
+            # No links to the logged-in pages
+            self.assertNotContains(response, '"/assets/')
 
     def test_visitors_still_cannot_change_the_demo_asset(self):
         self.start()
@@ -1714,8 +1780,12 @@ class DemoTests(TestCase):
         Asset.objects.create(owner=owner, kind=Asset.Kind.IP, value="8.8.8.8")
         gage = User.objects.create_user("gage")
         Asset.objects.create(owner=gage, kind=Asset.Kind.IP, value="9.9.9.9")
-        for name in ("demo", "demo_detail"):
-            response = self.client.get(reverse(name))
+        pages = [reverse("demo")]
+        pages += [reverse("demo_detail", args=[asset.pk]) for asset in demo_assets()]
+        self.assertEqual(len(pages), 1 + len(SAMPLES))
+        for url in pages:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
             self.assertNotContains(response, "8.8.8.8")
             self.assertNotContains(response, "9.9.9.9")
 
@@ -1729,7 +1799,8 @@ class DemoTests(TestCase):
         Asset.objects.update(label="mine")
         self.assertRedirects(self.client.get(reverse("demo")), reverse("home"))
         self.assertContains(self.start(), "The demo isn&#x27;t available right now")
-        self.assertEqual(Asset.objects.get().label, "mine")
+        self.assertEqual(set(Asset.objects.values_list("label", flat=True)), {"mine"})
+        self.assertEqual(Asset.objects.count(), len(SAMPLES))
 
     def test_nobody_can_log_in_to_or_register_the_demo_account(self):
         self.start()
@@ -1748,6 +1819,47 @@ class DemoTests(TestCase):
             },
         )
         self.assertFalse(User.objects.filter(username=DEMO_USERNAME).exists())
+
+    def test_other_assets_are_not_found_in_the_demo(self):
+        self.start()
+        owner = User.objects.get(username=DEMO_USERNAME)
+        # A real address in the demo account, even with a sample-like label
+        hidden = [
+            Asset.objects.create(owner=owner, kind=Asset.Kind.IP, value="8.8.8.8", notes="secret"),
+            Asset.objects.create(owner=owner, kind=Asset.Kind.IP, value="8.8.4.4", label=f"Router - {LABEL}", notes="secret"),
+            Asset.objects.create(owner=owner, kind=Asset.Kind.IP, value="1.1.1.1", label="x - sample data (made up)", notes="secret"),
+        ]
+        gage = User.objects.create_user("gage")
+        call_command("add_sample_data", "gage", stdout=StringIO())
+        listing = self.client.get(reverse("demo"))
+        for asset in (*hidden, *gage.assets.all()):
+            with self.subTest(asset=asset.value):
+                response = self.client.get(reverse("demo_detail", args=[asset.pk]))
+                self.assertRedirects(response, reverse("demo"))
+                if asset in hidden:
+                    self.assertNotContains(listing, asset.value)
+
+    def test_old_links_go_back_to_the_list_after_a_reload(self):
+        self.start()
+        old = demo_asset().pk
+        Asset.objects.update(created_at=timezone.now() - timedelta(days=2))
+        self.start()
+        response = self.client.get(reverse("demo_detail", args=[old]))
+        self.assertRedirects(response, reverse("demo"))
+
+    def test_demo_has_every_rating_and_filters(self):
+        self.start()
+        response = self.client.get(reverse("demo"))
+        counts = dict(response.context["counts"])
+        self.assertTrue(all(counts.values()), counts)
+        self.assertContains(response, 'href="/demo/?rating=Critical"')
+        response = self.client.get(reverse("demo"), {"changed": "1"})
+        shown = {row["asset"].value for row in response.context["rows"]}
+        self.assertEqual(shown, {"203.0.113.10", "shop.example", "198.51.100.20"})
+        response = self.client.get(reverse("demo"), {"q": "router"})
+        self.assertEqual([row["asset"].value for row in response.context["rows"]], ["198.51.100.20"])
+        self.assertContains(response, 'href="/demo/"')
+        self.assertNotContains(response, 'href="/assets/"')
 
     def test_demo_without_kev_says_so(self):
         CVE.objects.update(in_kev=False)

@@ -61,7 +61,7 @@ requirements.txt
 | Page | Address | Who |
 |---|---|---|
 | Home | `/` | Everyone |
-| Demo | `/demo/`, `/demo/asset/` | Everyone, after pressing **View demo** |
+| Demo | `/demo/`, `/demo/assets/<id>/` | Everyone, after pressing **View demo** |
 | API help | `/api/docs/` | Everyone |
 | Register, Login | `/accounts/register/`, `/accounts/login/` | Everyone |
 | My Assets | `/assets/` | Logged in |
@@ -167,9 +167,9 @@ The app must be running while you use the tools.
 
 ## Demo and Sample Data
 
-Visitors who aren't logged in can press **View demo** on the home page. It shows made-up data on public pages where nothing can be changed. Its owner is a special account, made with no usable password. The demo reloads its data when someone presses **View demo** and the data is over a day old.
+Visitors who aren't logged in can press **View demo** on the home page. It shows seven made-up assets, one or more for each rating, on public pages where nothing can be changed. The filters and summary work as they do on My Assets. Its owner is a special account, made with no usable password. The demo reloads its data when someone presses **View demo** and the data is over a day old.
 
-To show sample data in your own account, such as for the MCP server, `python manage.py add_sample_data <username>` adds an asset labelled "SAMPLE DATA (made up)" with two checks a week apart. Run `python manage.py update_kev` first. Its findings are invented, its address (203.0.113.10) is reserved for documentation, and it can't be checked. Run the command again for fresh dates, or add `--remove` to delete it.
+To show sample data in your own account, such as for the MCP server, `python manage.py add_sample_data <username>` adds the same seven assets, each labelled "SAMPLE DATA (made up)". Run `python manage.py update_kev` first. Their findings are invented, their addresses are reserved for documentation (and `.example` domains), and they can't be checked. An asset only counts as sample data if it has both a sample address and the label, so the command never touches anything else. Run it again for fresh dates, or add `--remove` to delete them.
 
 ## Why an MCP Server
 
@@ -194,7 +194,7 @@ I used Claude Code to build the project, and it is also the program that will ru
 
 ## Security
 
-- Pages that show or change an asset need a login and return 404 for someone else's asset. The only exception is the demo, which shows only its made-up asset.
+- Pages that show or change an asset need a login and return 404 for someone else's asset. The only exception is the demo, which shows only its made-up assets.
 - An asset's owner, type and address can't be changed after it is added, not even through the API.
 - The secret key and API token are read from `.env`, which is git-ignored. The app won't start without a secret key.
 - IP verification codes are stored as a hash, work once and expire after 15 minutes.
