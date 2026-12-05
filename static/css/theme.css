@@ -154,3 +154,12 @@ pre.code { white-space: pre-wrap; word-break: break-all; padding-right: 4.5rem !
 .bar-none-seen { background: var(--sev-none); }
 .bar-not-checked { background: var(--sev-unchecked); }
 .min-w-0 { min-width: 0; }
+
+/* Asset page: the rating card gets a bar in the rating's colour */
+.rating-card { border-left-width: 4px; }
+.rating-card-critical { border-left-color: var(--sev-critical); }
+.rating-card-high { border-left-color: var(--sev-high); }
+.rating-card-medium { border-left-color: var(--sev-medium); }
+.rating-card-low { border-left-color: var(--sev-low); }
+.rating-card-none-seen { border-left-color: var(--sev-none); }
+.rating-card-not-checked { border-left-color: var(--sev-unchecked); }

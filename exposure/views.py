@@ -19,8 +19,8 @@ from django.views.decorators.http import require_POST
 from .changes import exploited_cves, finding_set, latest_changes, sort_key
 from .checks import CheckError, check_asset
 from .forms import AssetEditForm, AssetForm
-from .models import Asset, Finding, generate_token
-from .ports import service_name
+from .models import IP_VERIFIED_FOR, Asset, Finding, generate_token
+from .ports import is_risky, service_name
 from .ratings import RATINGS, rate
 from .sample import demo_asset, demo_user, kev_is_loaded, load_sample
 from .verification import (
@@ -71,6 +71,25 @@ def history(asset):
     return rows
 
 
+def group_findings(findings, new, exploited_ids):
+    """Group sorted (ip, kind, value) findings by address, then by kind."""
+    groups = []
+    for ip, kind, value in findings:
+        if not groups or groups[-1]["ip"] != ip:
+            groups.append({"ip": ip, "ports": [], "software": [], "cves": []})
+        item = {"value": value, "new": (ip, kind, value) in new}
+        if kind == Finding.Kind.PORT:
+            item["service"] = service_name(value) or "Unknown"
+            item["risky"] = is_risky(value)
+            groups[-1]["ports"].append(item)
+        elif kind == Finding.Kind.SOFTWARE:
+            groups[-1]["software"].append(item)
+        else:
+            item["exploited"] = value in exploited_ids
+            groups[-1]["cves"].append(item)
+    return groups
+
+
 def asset_context(asset):
     """Return what the asset page shows."""
     context = {
@@ -84,11 +103,16 @@ def asset_context(asset):
     if context["changes"]:
         context["new"] = display_findings(context["changes"]["new"])
         context["gone"] = display_findings(context["changes"]["gone"])
+        context["change_count"] = len(context["new"]) + len(context["gone"])
     if context["latest"]:
         findings = sorted(finding_set(context["latest"]), key=sort_key)
         context["findings"] = display_findings(findings)
         context["exploited"] = exploited_cves(context["latest"])
         context["exploited_ids"] = {cve.cve_id for cve in context["exploited"]}
+        new = set(context["changes"]["new"]) if context["changes"] else set()
+        context["groups"] = group_findings(findings, new, context["exploited_ids"])
+    if asset.kind == Asset.Kind.IP and asset.verified_at:
+        context["verified_until"] = asset.verified_at + IP_VERIFIED_FOR
     return context
 
 

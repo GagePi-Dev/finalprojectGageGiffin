@@ -849,7 +849,12 @@ class CheckTests(TestCase):
         Asset.objects.update(verified_at=None)
         response = self.client.post(self.url, follow=True)
         self.assertContains(response, "Verify that you control this asset first.")
-        self.assertNotContains(response, "Check now")
+        self.assertNotContains(response, f'action="{self.url}"')
+        self.assertContains(
+            response,
+            '<button type="button" class="btn btn-primary" disabled>Check now</button>',
+            html=True,
+        )
         self.assertFalse(Snapshot.objects.exists())
 
     def test_page_refuses_get_other_users_and_logged_out(self):
@@ -1239,8 +1244,10 @@ class PortTests(TestCase):
         )
         self.assertContains(response, "Open port 22 (SSH)")
         self.assertContains(response, "Open port 23 (Telnet)")
-        self.assertContains(response, "<td>SSH</td>", html=True)
-        self.assertContains(response, "Usual service")
+        ports = response.context["groups"][0]["ports"]
+        self.assertEqual([(p["value"], p["service"]) for p in ports], [("22", "SSH"), ("41234", "Unknown")])
+        self.assertContains(response, '<span class="data">22</span><span class="text-body-secondary">SSH</span>')
+        self.assertEqual(response.context["groups"][0]["software"][0]["value"], "443")
 
 
 class ApiTests(TestCase):
@@ -1678,9 +1685,7 @@ class DemoTests(TestCase):
             for label in labels:
                 self.assertContains(
                     response,
-                    f'<button type="button" class="btn btn-secondary" disabled>{label}</button>'
-                    if label != "Check now"
-                    else '<button type="button" class="btn btn-secondary mt-4" disabled>Check now</button>',
+                    f'<button type="button" class="btn btn-secondary" disabled>{label}</button>',
                     html=True,
                 )
             # The only form is the menu's, and visitors don't have that one
@@ -1882,3 +1887,79 @@ class AssetListFilterTests(TestCase):
         self.assertContains(response, "bar-medium")
         self.assertContains(response, ">+1</span>")
         self.assertContains(response, "Nothing to compare")
+
+
+class AssetPageLayoutTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("gage")
+        self.client.force_login(self.user)
+        self.asset = Asset.objects.create(
+            owner=self.user, kind=Asset.Kind.DOMAIN, value="example.com", verified_at=timezone.now()
+        )
+        self.url = reverse("asset_detail", args=[self.asset.pk])
+
+    def add_check(self, *findings):
+        snapshot = Snapshot.objects.create(asset=self.asset)
+        for ip, kind, value in findings:
+            snapshot.findings.create(ip=ip, kind=kind, value=value)
+        return snapshot
+
+    def test_findings_are_grouped_by_address_with_flags(self):
+        CVE.objects.create(cve_id="CVE-2026-1", in_kev=True, name="Example Bug")
+        self.add_check(("1.1.1.1", "port", "80"))
+        self.add_check(
+            ("1.1.1.1", "port", "80"),
+            ("1.1.1.1", "port", "3389"),
+            ("1.1.1.1", "cve", "CVE-2026-1"),
+            ("1.1.1.1", "cve", "CVE-2026-2"),
+            ("2.2.2.2", "software", "cpe:/a:nginx"),
+        )
+        response = self.client.get(self.url)
+        self.assertEqual(response.context["change_count"], 4)
+        self.assertContains(response, 'Changes <span class="badge rounded-pill text-bg-light border">4</span>')
+        self.assertContains(response, 'href="https://nvd.nist.gov/vuln/detail/CVE-2026-1"')
+        groups = response.context["groups"]
+        self.assertEqual([group["ip"] for group in groups], ["1.1.1.1", "2.2.2.2"])
+        ports = {port["value"]: port for port in groups[0]["ports"]}
+        self.assertFalse(ports["80"]["new"])
+        self.assertFalse(ports["80"]["risky"])
+        self.assertTrue(ports["3389"]["new"])
+        self.assertTrue(ports["3389"]["risky"])
+        cves = {cve["value"]: cve["exploited"] for cve in groups[0]["cves"]}
+        self.assertEqual(cves, {"CVE-2026-1": True, "CVE-2026-2": False})
+        self.assertEqual(groups[1]["software"], [{"value": "cpe:/a:nginx", "new": True}])
+        self.assertEqual(groups[1]["ports"], [])
+
+    def test_no_check_and_no_findings_say_so(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, '<div class="h6 text-body">No check yet</div>', html=True)
+        self.assertContains(response, "to see what the internet can see")
+        self.add_check()
+        response = self.client.get(self.url)
+        self.assertContains(response, "Nothing is known about this asset")
+
+    def test_domain_steps_have_copy_buttons(self):
+        Asset.objects.update(verified_at=None)
+        response = self.client.get(self.url)
+        self.assertContains(response, 'data-copy="_attack-surface.example.com"')
+        self.assertContains(response, f'data-copy="{self.asset.verify_token}"')
+
+    def test_ip_command_has_a_copy_button(self):
+        self.asset.delete()
+        asset = Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8")
+        response = self.client.post(reverse("ip_verify_start", args=[asset.pk]))
+        command = f"curl -4 -d code={response.context['code']} {response.context['callback_url']}"
+        self.assertContains(response, f'data-copy="{command}"')
+
+    def test_ip_shows_when_verification_runs_out(self):
+        self.asset.delete()
+        verified = timezone.now() - timedelta(days=1)
+        asset = Asset.objects.create(owner=self.user, kind=Asset.Kind.IP, value="8.8.8.8", verified_at=verified)
+        response = self.client.get(reverse("asset_detail", args=[asset.pk]))
+        self.assertEqual(response.context["verified_until"], verified + timedelta(days=30))
+        self.assertContains(response, "stay verified for 30 days")
+        # Domains don't run out
+        domain = Asset.objects.create(owner=self.user, kind=Asset.Kind.DOMAIN, value="example.org", verified_at=verified)
+        response = self.client.get(reverse("asset_detail", args=[domain.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("verified_until", response.context)

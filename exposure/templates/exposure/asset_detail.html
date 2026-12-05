@@ -4,64 +4,123 @@
 
 {% block content %}
 {% if demo %}{% include "exposure/partials/demo_banner.html" %}{% endif %}
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">{{ asset.value }}</h1>
+
+<nav aria-label="breadcrumb" class="small mb-2">
+    <ol class="breadcrumb mb-0">
+        <li class="breadcrumb-item">{% if demo %}<a href="{% url 'demo' %}">Demo</a>{% else %}<a href="{% url 'asset_list' %}">My Assets</a>{% endif %}</li>
+        <li class="breadcrumb-item active data" aria-current="page">{{ asset.value }}</li>
+    </ol>
+</nav>
+
+{# Header: the address, what it is, and the page's buttons #}
+<div class="page-header">
     <div>
+        <h1 class="h3 data mb-1 text-break">{{ asset.value }}</h1>
+        <div class="d-flex flex-wrap gap-2 align-items-center small">
+            <span class="text-body-secondary">{{ asset.get_kind_display }}{% if asset.label %} &middot; {{ asset.label }}{% endif %}</span>
+            {% include "exposure/partials/verified_badge.html" %}
+        </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
         {% if demo %}
+            <button type="button" class="btn btn-secondary" disabled>Check now</button>
             <button type="button" class="btn btn-secondary" disabled>Edit</button>
             <button type="button" class="btn btn-secondary" disabled>Delete</button>
         {% else %}
+            {% if asset.is_verified %}
+                <form method="post" action="{% url 'asset_check' asset.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary">Check now</button>
+                </form>
+            {% else %}
+                {# Shown greyed out with the reason, so nobody wonders where it went #}
+                <span class="d-inline-block" tabindex="0" title="Verify that you control this asset first">
+                    <button type="button" class="btn btn-primary" disabled>Check now</button>
+                </span>
+            {% endif %}
             <a href="{% url 'asset_edit' asset.pk %}" class="btn btn-outline-secondary">Edit</a>
             <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteModal">Delete</button>
         {% endif %}
     </div>
 </div>
-<div class="card shadow-sm">
-    <div class="card-body">
-        <dl class="row mb-0">
-            <dt class="col-sm-3">Type</dt>
-            <dd class="col-sm-9">{{ asset.get_kind_display }}</dd>
-            <dt class="col-sm-3">Ownership</dt>
-            <dd class="col-sm-9">{% include "exposure/partials/verified_badge.html" %}</dd>
-            <dt class="col-sm-3">Risk rating</dt>
-            <dd class="col-sm-9">{% include "exposure/partials/rating_badge.html" %} {{ reason }}</dd>
-            <dt class="col-sm-3">Label</dt>
-            <dd class="col-sm-9">{{ asset.label|default:"None" }}</dd>
-            <dt class="col-sm-3">Notes</dt>
-            <dd class="col-sm-9">{{ asset.notes|default:"None"|linebreaksbr }}</dd>
-            <dt class="col-sm-3">Added</dt>
-            <dd class="col-sm-9">{{ asset.created_at }}</dd>
-        </dl>
+
+{# The answer to "is this bad?" comes first #}
+<div class="card mb-3 rating-card rating-card-{{ rating|slugify }}">
+    <div class="card-body d-flex flex-wrap gap-4 align-items-center">
+        <div><div class="small text-body-secondary mb-1">Risk</div>{% include "exposure/partials/rating_badge.html" %}</div>
+        <div class="flex-grow-1"><div class="small text-body-secondary mb-1">Why</div>{{ reason }}</div>
+        <div><div class="small text-body-secondary mb-1">Last check</div>{% if latest %}{% include "partials/when.html" with when=latest.taken_at %}{% else %}Never{% endif %}</div>
+        {% if changes %}
+            <div>
+                <div class="small text-body-secondary mb-1">Since the check before</div>
+                {% if new %}<span class="tag tag-new">+{{ new|length }} new</span>{% endif %}
+                {% if gone %}<span class="tag tag-unverified">&minus;{{ gone|length }} gone</span>{% endif %}
+                {% if not new and not gone %}<span class="small">No change</span>{% endif %}
+            </div>
+        {% endif %}
     </div>
 </div>
+
+{% if latest and exploited %}
+    <div class="alert alert-danger">
+        <h2 class="h6 fw-semibold mb-1">Actively exploited</h2>
+        <ul class="mb-0 ps-3">
+            {% for cve in exploited %}
+                <li><span class="data fw-semibold">{{ cve.cve_id }}</span>: {{ cve.name }} (CISA due date {{ cve.due_date|default:"unknown" }})</li>
+            {% endfor %}
+        </ul>
+    </div>
+{% endif %}
+
+{# Proof of control, as numbered steps #}
 {% if not demo and not asset.is_verified and asset.kind == "domain" %}
-    <div class="card shadow-sm mt-4">
+    <div class="card mb-3">
         <div class="card-body">
             <h2 class="h5">Verify that you own this domain</h2>
-            <p>Add this record at your DNS provider, then press Verify.</p>
-            <dl class="row">
-                <dt class="col-sm-3">Name</dt>
-                <dd class="col-sm-9"><code>{{ txt_name }}</code></dd>
-                <dt class="col-sm-3">Type</dt>
-                <dd class="col-sm-9"><code>TXT</code></dd>
-                <dt class="col-sm-3">Value</dt>
-                <dd class="col-sm-9"><code>{{ asset.verify_token }}</code></dd>
-            </dl>
-            <form method="post" action="{% url 'asset_verify' asset.pk %}">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-primary">Verify</button>
-            </form>
+            <div class="d-flex gap-3 mb-3">
+                <span class="step-num">1</span>
+                <div class="flex-grow-1 min-w-0">
+                    Add this TXT record at your DNS provider:
+                    <table class="table table-sm mt-2 mb-0">
+                        <tr><th class="small">Name</th><td class="data text-break">{{ txt_name }}</td><td class="text-end">{% include "partials/copy_button.html" with text=txt_name %}</td></tr>
+                        <tr><th class="small">Type</th><td class="data">TXT</td><td></td></tr>
+                        <tr><th class="small">Value</th><td class="data text-break">{{ asset.verify_token }}</td><td class="text-end">{% include "partials/copy_button.html" with text=asset.verify_token %}</td></tr>
+                    </table>
+                </div>
+            </div>
+            <div class="d-flex gap-3 align-items-center">
+                <span class="step-num">2</span>
+                <form method="post" action="{% url 'asset_verify' asset.pk %}" class="d-flex flex-wrap gap-2 align-items-center">
+                    {% csrf_token %}
+                    <span>Wait for it to publish, then</span>
+                    <button type="submit" class="btn btn-primary btn-sm">Verify</button>
+                </form>
+            </div>
         </div>
     </div>
 {% endif %}
 {% if not demo and not asset.is_verified and asset.kind == "ip" %}
-    <div class="card shadow-sm mt-4">
+    <div class="card mb-3">
         <div class="card-body">
             <h2 class="h5">Verify that you control this IP address</h2>
             {% if callback_url %}
-                <p>Run this command from that network within 15 minutes. It is only shown once.</p>
-                <pre class="code"><code>curl -4 -d code={{ code }} {{ callback_url }}</code></pre>
-                <p>Then <a href="{% url 'asset_detail' asset.pk %}">reload this asset</a>.</p>
+                <div class="d-flex gap-3 mb-3">
+                    <span class="step-num">1</span>
+                    <div class="flex-grow-1 min-w-0">
+                        From a computer on that network, within <strong>15 minutes</strong>, run:
+                        {% with command="curl -4 -d code="|add:code|add:" "|add:callback_url %}
+                            <div class="copy-wrap mt-2">
+                                <pre class="code"><code>{{ command }}</code></pre>
+                                {% include "partials/copy_button.html" with text=command extra=" btn-copy" %}
+                            </div>
+                        {% endwith %}
+                        <div class="small text-body-secondary mt-1">This code is only shown once.</div>
+                    </div>
+                </div>
+                <div class="d-flex gap-3">
+                    <span class="step-num">2</span>
+                    <div>It should print "Verified". Then <a href="{% url 'asset_detail' asset.pk %}">reload this asset</a>. It lasts 30 days.</div>
+                </div>
             {% else %}
                 <p>You get a command to run from that network. Verification lasts 30 days.</p>
                 <form method="post" action="{% url 'ip_verify_start' asset.pk %}">
@@ -72,70 +131,149 @@
         </div>
     </div>
 {% endif %}
-{% if demo %}
-    <button type="button" class="btn btn-secondary mt-4" disabled>Check now</button>
-{% elif asset.is_verified %}
-    <form method="post" action="{% url 'asset_check' asset.pk %}" class="mt-4">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-primary">Check now</button>
-    </form>
-{% endif %}
-{% if latest %}
-    {% if exploited %}
-        <div class="alert alert-danger mt-4">
-            <h2 class="h5">Actively exploited</h2>
-            <ul class="mb-0">
-                {% for cve in exploited %}
-                    <li><strong>{{ cve.cve_id }}</strong>: {{ cve.name }} (CISA due date {{ cve.due_date|default:"unknown" }})</li>
-                {% endfor %}
-            </ul>
-        </div>
-    {% endif %}
-    <h2 class="h5 mt-4">Changes since the check before</h2>
-    {% if changes is None %}
-        <p>There is nothing to compare yet.</p>
-    {% elif not new and not gone %}
-        <p>Nothing changed since {{ changes.older.taken_at }}.</p>
-    {% else %}
-        <p>Compared with {{ changes.older.taken_at }}:</p>
-        <ul>
-            {% for finding in new %}
-                <li><span class="tag tag-new">NEW</span> {{ finding.ip }}: {{ finding.kind }} {{ finding.value }}{% if finding.service %} ({{ finding.service }}){% endif %}</li>
-            {% endfor %}
-            {% for finding in gone %}
-                <li><span class="tag tag-gone">GONE</span> {{ finding.ip }}: {{ finding.kind }} {{ finding.value }}{% if finding.service %} ({{ finding.service }}){% endif %}</li>
-            {% endfor %}
-        </ul>
-    {% endif %}
-    <h2 class="h5 mt-4">Latest check: {% include "partials/when.html" with when=latest.taken_at %}</h2>
-    <table class="table">
-        <thead><tr><th>IP address</th><th>Kind</th><th>Found</th><th>Usual service</th></tr></thead>
-        <tbody>
-            {% for finding in findings %}
-                <tr{% if finding.value in exploited_ids %} class="table-danger"{% endif %}>
-                    <td>{{ finding.ip }}</td>
-                    <td>{{ finding.kind }}</td>
-                    <td>{{ finding.value }}</td>
-                    <td>{{ finding.service }}</td>
-                </tr>
-            {% empty %}
-                <tr><td colspan="4">Nothing is known about this asset.</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    <h2 class="h5 mt-4">Recent checks</h2>
-    <ul>
-        {% for row in history %}{% with snapshot=row.snapshot rating=row.rating %}
-            <li>{% include "partials/when.html" with when=snapshot.taken_at %}: {{ snapshot.total }} finding{{ snapshot.total|pluralize }} {% include "exposure/partials/rating_badge.html" %}</li>
-        {% endwith %}{% endfor %}
-    </ul>
-{% endif %}
-{% if demo %}
-    <p class="mt-3"><a href="{% url 'demo' %}">Back to the demo</a></p>
-{% else %}
-    <p class="mt-3"><a href="{% url 'asset_list' %}">Back to My Assets</a></p>
 
+{# Everything else, in tabs. All four are in the page, so it is still one request #}
+<ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="tab-findings" data-bs-toggle="tab" data-bs-target="#pane-findings" type="button" role="tab" aria-controls="pane-findings" aria-selected="true">Findings{% if latest %} <span class="badge rounded-pill text-bg-light border">{{ findings|length }}</span>{% endif %}</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="tab-changes" data-bs-toggle="tab" data-bs-target="#pane-changes" type="button" role="tab" aria-controls="pane-changes" aria-selected="false">Changes{% if changes %} <span class="badge rounded-pill text-bg-light border">{{ change_count }}</span>{% endif %}</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="tab-history" data-bs-toggle="tab" data-bs-target="#pane-history" type="button" role="tab" aria-controls="pane-history" aria-selected="false">History</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="tab-details" data-bs-toggle="tab" data-bs-target="#pane-details" type="button" role="tab" aria-controls="pane-details" aria-selected="false">Details</button>
+    </li>
+</ul>
+<div class="tab-content">
+    <div class="tab-pane fade show active" id="pane-findings" role="tabpanel" aria-labelledby="tab-findings" tabindex="0">
+        {% if not latest %}
+            <div class="empty">
+                <div class="h6 text-body">No check yet</div>
+                <p class="mb-0">{% if asset.is_verified %}Press <strong>Check now</strong> to see what the internet can see.{% else %}Verify this asset first, then check it.{% endif %}</p>
+            </div>
+        {% else %}
+            {% for group in groups %}
+                <div class="card mb-3">
+                    <div class="card-header bg-transparent d-flex justify-content-between">
+                        <span class="data fw-semibold">{{ group.ip }}</span>
+                        <span class="small text-body-secondary">from the check {% include "partials/when.html" with when=latest.taken_at %}</span>
+                    </div>
+                    <div class="card-body">
+                        {% if group.ports %}
+                            <div class="small text-body-secondary mb-1">Open ports</div>
+                            <div class="mb-2">
+                                {% for port in group.ports %}
+                                    <span class="port-chip{% if port.risky %} risky{% endif %}"{% if port.risky %} title="Risky port"{% endif %}><span class="data">{{ port.value }}</span><span{% if not port.risky %} class="text-body-secondary"{% endif %}>{{ port.service }}</span>{% if port.new %} <span class="tag tag-new">NEW</span>{% endif %}</span>
+                                {% endfor %}
+                            </div>
+                        {% endif %}
+                        {% if group.software %}
+                            <div class="small text-body-secondary mb-1">Software</div>
+                            <ul class="list-unstyled mb-2">
+                                {% for item in group.software %}
+                                    <li><span class="data text-break">{{ item.value }}</span>{% if item.new %} <span class="tag tag-new">NEW</span>{% endif %}</li>
+                                {% endfor %}
+                            </ul>
+                        {% endif %}
+                        {% if group.cves %}
+                            <div class="small text-body-secondary mb-1">CVEs</div>
+                            <table class="table table-sm mb-0">
+                                <tbody>
+                                    {% for item in group.cves %}
+                                        <tr{% if item.exploited %} class="table-danger"{% endif %}>
+                                            <td><a class="data" href="https://nvd.nist.gov/vuln/detail/{{ item.value|urlencode }}" target="_blank" rel="noopener" title="Details at the NIST vulnerability database">{{ item.value }}</a></td>
+                                            <td class="text-end">{% if item.exploited %}<span class="tag tag-kev">EXPLOITED</span>{% endif %}{% if item.new %} <span class="tag tag-new">NEW</span>{% endif %}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        {% endif %}
+                    </div>
+                </div>
+            {% empty %}
+                <div class="empty"><div class="h6 text-body">Nothing is known about this asset</div><p class="mb-0">That doesn't mean nothing is open: Shodan may not have seen it.</p></div>
+            {% endfor %}
+            <p class="small text-body-secondary mb-0">Service names are the usual ones for each port, not proof of what is running. Shodan guesses CVEs from software versions, so a CVE may already be patched.</p>
+        {% endif %}
+    </div>
+
+    <div class="tab-pane fade" id="pane-changes" role="tabpanel" aria-labelledby="tab-changes" tabindex="0">
+        {% if not latest or changes is None %}
+            <p>There is nothing to compare yet.</p>
+        {% elif not new and not gone %}
+            <p>Nothing changed since {{ changes.older.taken_at }}.</p>
+        {% else %}
+            <p class="small text-body-secondary">Compared with the check on {{ changes.older.taken_at }}. Something that came and went between the two checks isn't shown, and gone doesn't mean fixed.</p>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <div class="card h-100">
+                        <div class="card-header bg-transparent"><span class="tag tag-new">NEW</span> {{ new|length }}</div>
+                        <ul class="list-group list-group-flush small">
+                            {% for finding in new %}
+                                <li class="list-group-item">{{ finding.ip }}: {{ finding.kind }} {{ finding.value }}{% if finding.service %} ({{ finding.service }}){% endif %}</li>
+                            {% empty %}
+                                <li class="list-group-item text-body-secondary">Nothing new</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card h-100">
+                        <div class="card-header bg-transparent"><span class="tag tag-gone">GONE</span> {{ gone|length }}</div>
+                        <ul class="list-group list-group-flush small">
+                            {% for finding in gone %}
+                                <li class="list-group-item">{{ finding.ip }}: {{ finding.kind }} {{ finding.value }}{% if finding.service %} ({{ finding.service }}){% endif %}</li>
+                            {% empty %}
+                                <li class="list-group-item text-body-secondary">Nothing gone</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="tab-pane fade" id="pane-history" role="tabpanel" aria-labelledby="tab-history" tabindex="0">
+        {% if history %}
+            <ul class="timeline">
+                {% for row in history %}{% with snapshot=row.snapshot rating=row.rating %}
+                    <li>
+                        <div class="d-flex flex-wrap gap-2 align-items-center"><strong>{{ snapshot.taken_at }}</strong> {% include "exposure/partials/rating_badge.html" %}</div>
+                        <div class="small text-body-secondary">{{ snapshot.total }} finding{{ snapshot.total|pluralize }}{% if forloop.first %} &middot; latest{% endif %}</div>
+                    </li>
+                {% endwith %}{% endfor %}
+            </ul>
+            <p class="small text-body-secondary mb-0">The 10 newest checks.</p>
+        {% else %}
+            <p>No checks yet.</p>
+        {% endif %}
+    </div>
+
+    <div class="tab-pane fade" id="pane-details" role="tabpanel" aria-labelledby="tab-details" tabindex="0">
+        <dl class="row mb-0">
+            <dt class="col-sm-3">Type</dt>
+            <dd class="col-sm-9">{{ asset.get_kind_display }}</dd>
+            <dt class="col-sm-3">Label</dt>
+            <dd class="col-sm-9">{{ asset.label|default:"None" }}</dd>
+            <dt class="col-sm-3">Notes</dt>
+            <dd class="col-sm-9">{{ asset.notes|default:"None"|linebreaksbr }}</dd>
+            <dt class="col-sm-3">Added</dt>
+            <dd class="col-sm-9">{{ asset.created_at }}</dd>
+            <dt class="col-sm-3">Ownership</dt>
+            <dd class="col-sm-9">
+                {% if asset.is_verified %}Verified {{ asset.verified_at }}{% if verified_until %}. IP addresses stay verified for 30 days, until {{ verified_until }}{% endif %}.
+                {% elif verified_until %}Verification ran out on {{ verified_until }}.
+                {% else %}Not verified{% endif %}
+            </dd>
+        </dl>
+    </div>
+</div>
+
+{% if not demo %}
     {% url 'asset_delete' asset.pk as delete_url %}
-    {% include "partials/delete_modal.html" with action=delete_url title="Delete Asset" item=asset.value warning="and all of its snapshots" %}
+    {% include "partials/delete_modal.html" with action=delete_url title="Delete Asset" item=asset.value warning="and all of its checks" %}
 {% endif %}
 {% endblock %}
