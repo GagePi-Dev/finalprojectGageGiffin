@@ -16,7 +16,8 @@ It is for people who run their own servers, such as homelabs, small businesses a
 - **Risk ratings:** Critical, High, Medium, Low, None seen or Not checked, each with a reason. Common ports show their usual service name.
 - **Actively exploited CVEs:** a CVE on CISA's KEV list is highlighted with its due date.
 - **REST API and MCP server:** the same data for scripts and for Claude Code, with a token for each user.
-- **Public demo:** made-up data that anyone can view and nobody can change.
+- **Public demo:** seven made-up assets, one or more for each rating, that anyone can view and nobody can change.
+- **Pages built for scanning:** a summary card for each rating, search and filters, an asset page with tabs (Findings, Changes, History, Details), findings grouped by address, copy buttons for verification commands and tokens, dark mode, and pages that work on a phone.
 
 ## Data Sources and Design
 
@@ -52,7 +53,9 @@ attacksurface/   settings and main URLs
 accounts/        register, login, API token page
 exposure/        models, forms, pages, checks, ratings, REST API, demo
 mcp_server/      the MCP server
-templates/       base page, login page, shared parts
+templates/       base page, login page, 404 and 500 pages, shared parts
+static/          the theme (css/theme.css) and a small script (js/app.js)
+design/          specimen.html, the design specimen the pages were built from
 manage.py
 requirements.txt
 .env.example
@@ -72,38 +75,33 @@ requirements.txt
 ## Requirements
 
 - Python 3.13
-- The packages in `requirements.txt` (main ones: Django 6.1.2, djangorestframework 3.18.3, httpx 0.29.0, dnspython 2.9.2, mcp 1.30.0, python-dotenv 1.2.4)
+- The packages in `requirements.txt` (main ones: Django 6.1.2, djangorestframework 3.18.3, httpx 0.29.0, dnspython 2.9.2, mcp 1.30.0, python-dotenv 1.2.4, whitenoise 6.12.0)
 - Internet access for **Check now** and `update_kev`
+- [Claude Code](https://docs.claude.com/en/docs/claude-code), only for the MCP server
 
-## Installation
+## Getting Started
 
-1. Clone the project and open its folder:
-   ```bash
-   git clone https://github.com/GagePi-Dev/finalprojectGageGiffin.git
-   cd finalprojectGageGiffin
-   ```
-2. Make a virtual environment and install the packages:
-   ```bash
-   python3.13 -m venv .venv
-   .venv/bin/pip install -r requirements.txt
-   ```
-3. Copy the settings file:
-   ```bash
-   cp .env.example .env
-   ```
-   Put a long random value in `DJANGO_SECRET_KEY`. This makes one: `.venv/bin/python -c "import secrets; print(secrets.token_urlsafe(50))"`. For local use, also set `DJANGO_DEBUG=True`.
-4. Create the database, load the KEV list and make an admin account:
-   ```bash
-   .venv/bin/python manage.py migrate
-   .venv/bin/python manage.py update_kev
-   .venv/bin/python manage.py createsuperuser
-   ```
-5. Start the app and open http://127.0.0.1:8000/:
-   ```bash
-   .venv/bin/python manage.py runserver
-   ```
+The commands are for Linux and macOS. On Windows, use `.venv\Scripts\python` where they say `.venv/bin/python`, and `py -3.13` instead of `python3.13`.
 
-Run `update_kev` again now and then to refresh the list. To run the tests: `.venv/bin/python manage.py test`.
+### 1. Get the code
+
+```bash
+git clone https://github.com/GagePi-Dev/finalprojectGageGiffin.git
+cd finalprojectGageGiffin
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+### 2. Settings
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and set:
+
+- `DJANGO_SECRET_KEY`: a long random value. This makes one: `.venv/bin/python -c "import secrets; print(secrets.token_urlsafe(50))"`
+- `DJANGO_DEBUG=True` for a copy on your own computer, which shows detailed error pages. Leave it `False` on a public server.
 
 | Setting in `.env` | What it is |
 |---|---|
@@ -111,18 +109,103 @@ Run `update_kev` again now and then to refresh the list. To run the tests: `.ven
 | `DJANGO_DEBUG` | `True` only for local use. Anything else means off. |
 | `DJANGO_ALLOWED_HOSTS` | Host names the app answers to, separated by commas |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | Full `https://` addresses to trust, separated by commas |
-| `ATTACKSURFACE_API_URL` | Where the MCP server finds the app |
-| `ATTACKSURFACE_API_TOKEN` | The MCP server's API token |
+| `ATTACKSURFACE_API_URL` | Where the MCP server finds the app. Leave it blank for `http://127.0.0.1:8000`. |
+| `ATTACKSURFACE_API_TOKEN` | The MCP server's API token (step 7) |
 
-The app runs on this computer for now. The IP command only works if the app can see the visitor's real address, so a local copy can't use it. An admin can verify an IP instead by setting **Verified at** on the asset in `/admin/`.
+### 3. Database and data
 
-## Using the API
+```bash
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py update_kev
+.venv/bin/python manage.py createsuperuser
+```
 
-The API answers in JSON and shows only your own assets. Make a token on the app's **API Token** page, then send it with every request:
+`update_kev` loads CISA's list of exploited CVEs. Run it again now and then to refresh it.
+
+With debug off, also run this, and again after any change to the files in `static/`:
+
+```bash
+.venv/bin/python manage.py collectstatic --noinput
+```
+
+It copies the theme's CSS and script into `staticfiles/`, where [WhiteNoise](https://whitenoise.readthedocs.io) serves them. With debug on, Django serves them straight from `static/` instead. If the pages load without the theme (no navy bar, plain badges), debug is off and `collectstatic` hasn't been run.
+
+### 4. Run it
+
+```bash
+.venv/bin/python manage.py runserver
+```
+
+Open http://127.0.0.1:8000/. Press **View demo** to look around without an account, then **Register** (or log in with the admin account) and press **Add Asset**.
+
+To run the tests: `.venv/bin/python manage.py test`
+
+### 5. Verify and check an asset
+
+An asset must be verified before **Check now** works. Open the asset's page:
+
+- **A domain:** add the TXT record the page shows (both values have a **Copy** button) at your DNS provider, wait for it to publish, then press **Verify**.
+- **An IP address:** press **Start verification** and run the `curl` command from a computer on that network within 15 minutes. This only works when the app runs on a public server, because the app must see your real address.
+- **On a copy on your own computer:** an admin can verify an asset by hand. Open `/admin/`, choose the asset and set **Verified at**.
+
+Then press **Check now**. A check under an hour old is reused.
+
+To fill your own account with the demo's seven made-up assets, for example to try the API or MCP server: `.venv/bin/python manage.py add_sample_data <username>`. Add `--remove` to delete them again.
+
+### 6. Use the API
+
+1. Log in and open **API Token** from the menu under your username.
+2. Press **Create token** and copy it. It is shown only once. **Replace token** makes a new one and stops the old one from working.
+3. Send it with every request:
 
 ```bash
 curl -H "Authorization: Token YOUR_TOKEN" http://127.0.0.1:8000/api/assets/
 ```
+
+On Windows PowerShell, type `curl.exe` instead of `curl`. More examples:
+
+```bash
+# Add an asset
+curl -H "Authorization: Token YOUR_TOKEN" -d value=example.com http://127.0.0.1:8000/api/assets/
+# Check asset 1 now
+curl -X POST -H "Authorization: Token YOUR_TOKEN" http://127.0.0.1:8000/api/assets/1/check/
+# What changed on asset 1 in the last week
+curl -H "Authorization: Token YOUR_TOKEN" "http://127.0.0.1:8000/api/assets/1/changes/?days=7"
+```
+
+All endpoints are listed under [Using the API](#using-the-api) and at `/api/docs/` in the app.
+
+### 7. Connect the MCP server to Claude Code
+
+You need Claude Code installed, and the app running (step 4).
+
+1. Make a token (step 6) and put it in `.env`:
+   ```
+   ATTACKSURFACE_API_TOKEN=your-token
+   ```
+   Leave `ATTACKSURFACE_API_URL` blank unless the app runs somewhere other than http://127.0.0.1:8000.
+2. From the project folder, add the server:
+   ```bash
+   claude mcp add attack-surface-monitor -- "$PWD/.venv/bin/python" "$PWD/mcp_server/server.py"
+   ```
+   On Windows, use the full path to `.venv\Scripts\python.exe` and `mcp_server\server.py`.
+3. Start Claude Code and type `/mcp`. **attack-surface-monitor** should show as connected.
+4. Ask it something:
+   - "List my assets"
+   - "What changed on my servers this week, and is anything actively exploited?"
+   - "Check example.com now" (only works for a verified asset)
+   - "Show me asset 9999" (an asset that doesn't exist, or isn't yours, gives a clear error)
+
+| Problem | Cause and fix |
+|---|---|
+| `/mcp` shows the server failed to connect | `ATTACKSURFACE_API_TOKEN` is missing from `.env`. Add it, then reconnect in `/mcp`. |
+| "could not reach the API" | The app isn't running, or `ATTACKSURFACE_API_URL` is wrong. Start the app. |
+| "the API rejected the token" | The token was replaced or deleted. Make a new one and update `.env`. |
+| A change to `.env` doesn't take effect | The server reads `.env` when it starts. Reconnect in `/mcp`. |
+
+## Using the API
+
+The API answers in JSON and shows only your own assets. Every request needs a token (see [step 6](#6-use-the-api)).
 
 | Method | Address | What it does |
 |---|---|---|
@@ -136,13 +219,17 @@ curl -H "Authorization: Token YOUR_TOKEN" http://127.0.0.1:8000/api/assets/
 | POST | `/api/assets/<id>/check/` | Checks a verified asset now; a check under an hour old is reused |
 | GET | `/api/findings/?kev=true` | Lists findings from your latest checks, or only exploited CVEs |
 
-All values you send must be text. On a public site, only use the API over HTTPS. A request that is too large, or an address that doesn't exist, gets a plain HTML error page.
+| Answer | Meaning |
+|---|---|
+| 400 | Something in the request is wrong, or the check was refused. The answer says why. |
+| 401 | The token is missing or wrong. |
+| 404 | There is no such asset, or it isn't yours. |
 
-The same information is in the app at `/api/docs/`.
+All values you send must be text. On a public site, only use the API over HTTPS. A request that is too large, or an address that doesn't exist, gets a plain HTML error page.
 
 ## MCP Server
 
-The MCP server lets Claude Code answer questions such as "What changed on my servers this week, and is anything actively exploited?" It only calls the REST API, so it sees only your own assets and follows the same rules as the website.
+The MCP server lets Claude Code answer questions such as "What changed on my servers this week, and is anything actively exploited?" It only calls the REST API, so it sees only your own assets and follows the same rules as the website. Setup is [step 7](#7-connect-the-mcp-server-to-claude-code).
 
 | Tool | What it does |
 |---|---|
@@ -151,19 +238,6 @@ The MCP server lets Claude Code answer questions such as "What changed on my ser
 | `get_changes` | Shows what is new or gone, for one asset or all of them |
 | `list_exploited_vulns` | Lists your CVEs that attackers are actively exploiting |
 | `check_asset` | Checks a verified asset now (the only tool that changes anything) |
-
-To set it up:
-
-1. From the project folder, install the requirements: `.venv/bin/pip install -r requirements.txt`
-2. Start the app and make a token on its **API Token** page.
-3. Put the token in `.env` as `ATTACKSURFACE_API_TOKEN`. Keep it private.
-4. From the project folder, add the server to Claude Code:
-
-```bash
-claude mcp add attack-surface-monitor -- "$PWD/.venv/bin/python" "$PWD/mcp_server/server.py"
-```
-
-The app must be running while you use the tools.
 
 ## Demo and Sample Data
 
@@ -183,7 +257,7 @@ I used Claude Code to build the project, and it is also the program that will ru
 - **Checking its own tests:** Claude removed protections in a scratch copy to see whether a test failed.
 - **Independent review:** for the riskier steps I asked for a review by Codex, through an `xreview` skill in Claude Code. From step 3a on, a separate Claude agent checked each finding before I decided what to fix.
 
-**Not tested yet:** the MCP server has been run end to end against a copy of the app with made-up data, but not through Claude Code or on my real assets.
+**Tested through Claude Code (5 December 2026):** I registered the server in Claude Code and asked it to list my assets, what changed this week and whether anything was actively exploited, to check one of my real domains, and to show an asset that doesn't exist. Each answer was compared with the database and matched; the check was saved, and the missing asset gave a clear error. The first two tries failed because my `.env` lacked the token, and then because a blank API address was used instead of the default. That second one was a bug, and it was fixed.
 
 ## Instructor Feedback
 
@@ -225,9 +299,10 @@ This project was built with help from **Claude Code** (Anthropic's AI coding ass
 - **Planning:** read my outline, the course notes and my earlier mini projects, checked the InternetDB and KEV data, and proposed a build order.
 - **Code:** wrote the Django project, models, forms, pages, verification, data clients, change detection, ratings, REST API, MCP server, sample data and demo.
 - **Port list:** wrote the 49 usual service names and the risky-port list from general knowledge. They weren't checked against the official IANA list.
-- **Testing:** wrote the 214 automated tests, and removed protections in scratch copies to check that tests failed. It ran the MCP server end to end on made-up data.
-- **Reviews:** Codex, a separate AI, reviewed ten steps at my request and reported 53 findings. Claude checked each one: 46 were fixed, 3 were invalid, and 4 were left as they are.
-- **Mistakes:** a migration check left an empty database file after Claude had said none would be made. Code reloaded in the running server before its migration was applied, which caused two server errors. One fix missed a crash that a later review found. Cloudflare header code was built for a setup I don't have and was removed. The demo caught the wrong database error, which the review found.
+- **Testing:** wrote the 249 automated tests, and removed protections in scratch copies to check that tests failed. It ran the MCP server end to end on made-up data, and compared its answers through Claude Code with the database.
+- **Design:** took screenshots of every page with a headless browser, built a design specimen (`design/specimen.html`) with recommendations, then rebuilt the pages in five steps, checking screenshots after each one.
+- **Reviews:** Codex, a separate AI, reviewed eleven steps at my request and reported 60 findings. Claude checked each one: 53 were fixed, 3 were invalid, and 4 were left as they are. The last review found that sample data was recognised by its label alone, so the sample command could delete a real asset with a similar label.
+- **Mistakes:** a migration check left an empty database file after Claude had said none would be made. Code reloaded in the running server before its migration was applied, which caused two server errors. One fix missed a crash that a later review found. Cloudflare header code was built for a setup I don't have and was removed. The demo caught the wrong database error, which the review found. A blank setting in `.env` broke the MCP server's default address. The new theme was tested with debug on, so it didn't load on my copy, which had debug off. Its own checks caught three more slips before they were committed: a change count that always showed 0, a test class with a duplicate name that hid 8 tests, and a test that passed for the wrong reason.
 - **Documentation:** drafted this README.
 
 ### What I Did Myself
@@ -240,6 +315,8 @@ This project was built with help from **Claude Code** (Anthropic's AI coding ass
 - Created my `.env` file, so my secret key was never shown to the AI.
 - Verified my own domain and ran **Check now** on it, before the fixes from those steps' reviews. I haven't repeated them since.
 - Looked up my homelab IP in Shodan.
+- Tested the MCP server through Claude Code on my real assets.
+- Asked for a design specimen covering every page, then chose which recommendations to build, and asked for a bigger demo to show off the filters.
 
 ### What I Changed In AI Code
 
