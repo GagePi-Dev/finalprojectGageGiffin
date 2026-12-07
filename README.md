@@ -46,6 +46,13 @@ Users and API tokens use Django's and Django REST Framework's own tables. The da
 | None seen | Nothing is known, which doesn't mean safe |
 | Not checked | No check yet |
 
+### Why these choices
+
+- **Shodan InternetDB:** it is free, needs no key, and gives an IP's open ports, software and CVEs in one request. It is also passive: Shodan has already collected the data, so the app never scans anyone's server, which matters for a security tool.
+- **CISA KEV:** a long list of CVEs doesn't say which to fix first. KEV is the U.S. government's free list of CVEs that attackers are actually exploiting, so it separates Critical from High.
+- **Django:** accounts, login, forms, the database layer and migrations come built in, so my time went into verification, change detection and the MCP server. Django REST Framework adds the token-protected API that the MCP server uses.
+- **SQLite:** one file with no database server to install, which is enough for one user's assets and keeps setup from a fresh clone short.
+
 ## Project Structure
 
 ```text
@@ -299,7 +306,7 @@ This project was built with help from **Claude Code** (Anthropic's AI coding ass
 - **Planning:** read my outline, the course notes and my earlier mini projects, checked the InternetDB and KEV data, and proposed a build order.
 - **Code:** wrote the Django project, models, forms, pages, verification, data clients, change detection, ratings, REST API, MCP server, sample data and demo.
 - **Port list:** wrote the 49 usual service names and the risky-port list from general knowledge. They weren't checked against the official IANA list.
-- **Testing:** wrote the 249 automated tests, and removed protections in scratch copies to check that tests failed. It ran the MCP server end to end on made-up data, and compared its answers through Claude Code with the database.
+- **Testing:** wrote the 250 automated tests, and removed protections in scratch copies to check that tests failed. It ran the MCP server end to end on made-up data, and compared its answers through Claude Code with the database.
 - **Design:** took screenshots of every page with a headless browser, built a design specimen (`design/specimen.html`) with recommendations, then rebuilt the pages in five steps, checking screenshots after each one.
 - **Reviews:** Codex, a separate AI, reviewed eleven steps at my request and reported 60 findings. Claude checked each one: 53 were fixed, 3 were invalid, and 4 were left as they are. The last review found that sample data was recognised by its label alone, so the sample command could delete a real asset with a similar label.
 - **Mistakes:** a migration check left an empty database file after Claude had said none would be made. Code reloaded in the running server before its migration was applied, which caused two server errors. One fix missed a crash that a later review found. Cloudflare header code was built for a setup I don't have and was removed. The demo caught the wrong database error, which the review found. A blank setting in `.env` broke the MCP server's default address. The new theme was tested with debug on, so it didn't load on my copy, which had debug off. Its own checks caught three more slips before they were committed: a change count that always showed 0, a test class with a duplicate name that hid 8 tests, and a test that passed for the wrong reason.
