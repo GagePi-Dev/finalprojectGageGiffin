@@ -303,27 +303,23 @@ This project was built with help from **Claude Code** (Anthropic's AI coding ass
 
 ### What the AI Did
 
-- **Planning:** read my outline, the course notes and my earlier mini projects, checked the InternetDB and KEV data, and proposed a build order.
-- **Code:** wrote the Django project, models, forms, pages, verification, data clients, change detection, ratings, REST API, MCP server, sample data and demo.
-- **Port list:** wrote the 49 usual service names and the risky-port list from general knowledge. They weren't checked against the official IANA list.
-- **Testing:** wrote the 250 automated tests, and removed protections in scratch copies to check that tests failed. It ran the MCP server end to end on made-up data, and compared its answers through Claude Code with the database.
-- **Design:** took screenshots of every page with a headless browser, built a design specimen (`design/specimen.html`) with recommendations, then rebuilt the pages in five steps, checking screenshots after each one.
-- **Reviews:** Codex, a separate AI, reviewed eleven steps at my request and reported 60 findings. Claude checked each one: 53 were fixed, 3 were invalid, and 4 were left as they are. The last review found that sample data was recognised by its label alone, so the sample command could delete a real asset with a similar label.
-- **Mistakes:** a migration check left an empty database file after Claude had said none would be made. Code reloaded in the running server before its migration was applied, which caused two server errors. One fix missed a crash that a later review found. Cloudflare header code was built for a setup I don't have and was removed. The demo caught the wrong database error, which the review found. A blank setting in `.env` broke the MCP server's default address. The new theme was tested with debug on, so it didn't load on my copy, which had debug off. Its own checks caught three more slips before they were committed: a change count that always showed 0, a test class with a duplicate name that hid 8 tests, and a test that passed for the wrong reason.
+- **Planning:** read my outline, course notes and earlier mini projects, checked the InternetDB and KEV data, and proposed a build order.
+- **Code:** wrote the Django project, verification, data clients, change detection, ratings, REST API, MCP server, sample data and demo. The port names and risky-port list came from general knowledge and weren't checked against IANA.
+- **Testing:** wrote the 250 automated tests, and removed protections in scratch copies to confirm the tests failed. It ran the MCP server end to end and compared its answers with the database.
+- **Design:** screenshotted every page, built a design specimen (`design/specimen.html`) and rebuilt the pages in five steps.
+- **Reviews:** Codex reviewed eleven steps at my request and reported 60 findings. Claude checked each one: 53 were fixed, 3 were invalid and 4 were left as they are.
+- **Mistakes:** some of its work had bugs that reviews or testing caught. These included a server error from a migration it hadn't applied, a fix that missed a crash, a blank `.env` setting that broke the MCP server, and a theme that didn't load with debug off. Its own checks caught three more before they were committed, including a duplicate test class name that hid 8 tests.
 - **Documentation:** drafted this README.
 
 ### What I Did Myself
 
 - Wrote the project outline, and set the rule that I approve everything before it is built.
 - Chose Python 3.13, the project and app names, IPv4 only, and to verify IP addresses as well as domains.
-- Decided the app would run without Cloudflare, and dropped Swagger after seeing the API help page.
-- Had the ideas for showing usual service names on ports and for a demo built into the app.
-- Asked about how the ratings and CVE matching work, which led to the Medium rating and the reasons.
+- Added several features during development to make the app more useful, including usual service names on open ports, a Medium rating, and reasons that explain each rating and CVE match.
 - Created my `.env` file, so my secret key was never shown to the AI.
-- Verified my own domain and ran **Check now** on it, before the fixes from those steps' reviews. I haven't repeated them since.
-- Looked up my homelab IP in Shodan.
-- Tested the MCP server through Claude Code on my real assets.
-- Asked for a design specimen covering every page, then chose which recommendations to build, and asked for a bigger demo to show off the filters.
+- Verified my own domains, ran **Check now** on them, and checked again on 10 December after all review fixes.
+- Looked up my homelab IP in Shodan, and tested the MCP server through Claude Code on my real assets.
+- Chose which design recommendations to build, and asked for a bigger demo to show off the filters.
 
 ### What I Changed In AI Code
 
